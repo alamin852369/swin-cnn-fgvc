@@ -1,7 +1,7 @@
 """Train SwinCNN on CUB-200-2011.
 
 Example:
-    python train.py --data-root /path/to/data --output-dir runs/swin_cnn --device cuda:0
+    python train.py --data-root /path/to/data --output-dir runs/swin_cnn
 """
 
 import argparse

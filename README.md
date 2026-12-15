@@ -85,7 +85,7 @@ The Swin-L pretrained weights are downloaded automatically by timm on the first 
 ## Training
 
 ```bash
-python train.py --data-root /path/to/data --output-dir runs/swin_cnn --device cuda:0
+python train.py --data-root /path/to/data --output-dir runs/swin_cnn
 ```
 
 | Setting | Value |
