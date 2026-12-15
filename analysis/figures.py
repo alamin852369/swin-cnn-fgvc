@@ -32,21 +32,43 @@ def _style(ax, grid_axis="y"):
         ax.set_axisbelow(True)
 
 
-def _finish(fig, path, title, note):
+def _note_lines(note, width_in):
+    return textwrap.wrap(note, width=max(40, int(width_in * 15))) if note else []
+
+
+def _finish(fig, path, title, note, adjust=None):
+    """Title, wrapped footnote, layout and save. `adjust` gives explicit subplot margins
+    (fractions of the figure) for grids whose geometry is fixed in advance."""
     width_in, height_in = fig.get_size_inches()
     fig.suptitle(title, x=0.01, ha="left", fontsize=12, color=INK, fontweight="bold")
-    bottom = 0.0
-    if note:
-        lines = textwrap.wrap(note, width=max(40, int(width_in * 15)))
+    lines = _note_lines(note, width_in)
+    if lines:
         fig.text(0.01, 0.01, "\n".join(lines), ha="left", va="bottom", fontsize=8, color=MUTED)
-        bottom = (0.16 * len(lines) + 0.1) / height_in
-    fig.tight_layout(rect=(0, bottom, 1, 1 - 0.45 / height_in))
+    if adjust is None:
+        bottom = (0.16 * len(lines) + 0.1) / height_in if lines else 0.0
+        fig.tight_layout(rect=(0, bottom, 1, 1 - 0.45 / height_in))
+    else:
+        fig.subplots_adjust(**adjust)
     fig.savefig(path, dpi=160)
     plt.close(fig)
 
 
-def training_curves(history, path, note=""):
-    """Training loss and validation top-1 per epoch, one panel each (two scales, two charts)."""
+def _moving_average(values, window):
+    values = np.asarray(values, dtype=float)
+    window = max(1, min(window, len(values)))
+    kernel = np.ones(window) / window
+    padded = np.concatenate([np.full(window - 1, values[0]), values])
+    return np.convolve(padded, kernel, mode="valid")
+
+
+def training_curves(history, path, note="", steps=None):
+    """Training loss and accuracy, one panel each (two scales, two charts).
+
+    With `steps` (rows of steps.csv) the curves follow every optimizer step, with a moving average;
+    validation accuracy is marked at the end of each epoch. Without, they follow epochs.
+    """
+    if steps:
+        return _step_curves(history, steps, path, note)
     epochs = [r["epoch"] for r in history]
     fig, (a, b) = plt.subplots(1, 2, figsize=(9, 3.4))
     a.plot(epochs, [r["train_loss"] for r in history], color=BLUE, linewidth=2, marker="o", markersize=6)
@@ -66,6 +88,40 @@ def training_curves(history, path, note=""):
     _style(b)
     for ax in (a, b):
         ax.set_xticks(epochs if len(epochs) <= 12 else ax.get_xticks())
+    _finish(fig, path, "Training progress", note)
+
+
+def _step_curves(history, steps, path, note):
+    by_step = {int(r["step"]): r for r in steps}           # a resumed epoch overwrites its earlier steps
+    rows = [by_step[k] for k in sorted(by_step)]
+    x = np.array([int(r["step"]) for r in rows])
+    loss = np.array([float(r["loss"]) for r in rows])
+    acc = np.array([float(r["top1"]) for r in rows])
+    window = max(5, len(x) // 15)
+    fig, (a, b) = plt.subplots(1, 2, figsize=(10, 3.6))
+    a.plot(x, loss, color=BLUE, alpha=0.3, linewidth=1, label="Per step")
+    a.plot(x, _moving_average(loss, window), color=BLUE, linewidth=2, label=f"Moving average ({window} steps)")
+    a.set_xlabel("Optimizer step")
+    a.set_ylabel("Training loss")
+    a.legend(frameon=False, fontsize=9, labelcolor=INK)
+    _style(a)
+    b.plot(x, _moving_average(acc, window), color=ORANGE, linewidth=2,
+           label=f"Training, moving average ({window} steps)")
+    ends = {}
+    for r in rows:
+        ends[int(r["epoch"])] = int(r["step"])
+    val = [(ends[h["epoch"]], h["val_top1"]) for h in history if "val_top1" in h and h["epoch"] in ends]
+    if val:
+        b.plot([v[0] for v in val], [v[1] for v in val], color=BLUE, linewidth=2, marker="o", markersize=8,
+               label="Validation (end of epoch)")
+        for sx, sv in val:
+            b.annotate(f"{sv:.1f}%", (sx, sv), textcoords="offset points", xytext=(-6, 8), ha="right",
+                       fontsize=9, color=INK)
+    b.set_xlabel("Optimizer step")
+    b.set_ylabel("Top-1 accuracy (%)")
+    b.set_ylim(0, 100)
+    b.legend(frameon=False, fontsize=9, labelcolor=INK, loc="upper left")
+    _style(b)
     _finish(fig, path, "Training progress", note)
 
 
@@ -162,8 +218,15 @@ def routing_curve(curve, path, threshold=None, note=""):
 def gallery(rows, path, title, note=""):
     """Grid of image panels. rows: [(row label, [panel, ...])]; a panel is a dict with
     "image" (H, W, 3), optional "cam" or "patch" map, optional "box" and "caption"."""
-    n_cols = max(len(cells) for _, cells in rows)
-    fig, axes = plt.subplots(len(rows), n_cols, figsize=(2.5 * n_cols, 2.75 * len(rows) + 0.6), squeeze=False)
+    n_rows, n_cols = len(rows), max(len(cells) for _, cells in rows)
+    # Geometry in inches: square panels, a caption band above each row, a label column on the left.
+    panel, gap, caption, row_gap, label_w, head, pad = 2.3, 0.15, 0.42, 0.08, 0.35, 0.5, 0.1
+    width = label_w + n_cols * panel + (n_cols - 1) * gap + pad
+    note_h = 0.16 * len(_note_lines(note, width)) + 0.15 if note else pad
+    height = head + n_rows * (caption + panel) + (n_rows - 1) * row_gap + note_h
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(width, height), squeeze=False)
+    adjust = {"left": label_w / width, "right": 1 - pad / width, "top": 1 - (head + caption) / height,
+              "bottom": note_h / height, "wspace": gap / panel, "hspace": (caption + row_gap) / panel}
     for r, (label, cells) in enumerate(rows):
         for c in range(n_cols):
             ax = axes[r, c]
@@ -186,4 +249,4 @@ def gallery(rows, path, title, note=""):
                 ax.set_title(cell["caption"], fontsize=7.5, color=cell.get("caption_color", INK))
         axes[r, 0].text(-0.06, 0.5, label, transform=axes[r, 0].transAxes, rotation=90, ha="right", va="center",
                         fontsize=9, color=INK)
-    _finish(fig, path, title, note)
+    _finish(fig, path, title, note, adjust=adjust)

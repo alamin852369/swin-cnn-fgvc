@@ -40,11 +40,11 @@ The original commit that produced the presentation's numbers also had these; the
 |---|---|
 | **Data** (`fgvc_data/`) | Six benchmarks from the Hub: CUB-200-2011, NABirds, Stanford Dogs, Oxford Flowers-102, **Stanford Cars**, **FGVC-Aircraft**. Box annotations (CUB, Aircraft) mapped into the evaluation view. Corruptions (6 types, severity 1-5, deterministic per image), box masking (object only / background only), the corrupted test splits of Stanford Cars. Class-stratified training subsets. Backbone feature cache. |
 | **Models** (`models/`) | Modes `swin_cnn`, `swin_only`, `cnn_only`, `concat_fusion`, `cross_attention_fusion`, `confidence_routing`. Backbones Swin-L/B, ViT-B/16, ResNet-50, any timm model. One forward returning every head (main, local, base, refined, routing decisions). |
-| **Training** (`training/`, `train.py`) | Leakage-free selection, protocol record (fine-tuning / frozen / cached, selection rule, subset, epochs, seed, precision), `config.json` with split hashes, parameter counts and code commit, per-epoch history (CSV and JSONL), `best.pth` / `last.pth`, exact resume, mixed precision. |
+| **Training** (`training/`, `train.py`) | Leakage-free selection, protocol record (fine-tuning / frozen / cached, selection rule, subset, epochs, seed, precision), `config.json` with split hashes, parameter counts and code commit, per-epoch history (CSV and JSONL), per-step log (`steps.csv`), `best.pth` / `last.pth`, exact resume, mixed precision. |
 | **Evaluation** (`evaluation/`, `evaluate.py`) | Top-1 with SE and Wilson interval, top-5, mean per-class accuracy, NLL, ECE, Brier, entropy of correct vs. wrong predictions, per-class accuracy, confusion matrix, per-category F1, parameters per component, inference time per image, branch invocation rates, accuracy vs. routing threshold, robustness tables, subset scoring. |
 | **Analysis** (`analysis/`, `compare.py`) | Forward-hook recorder, batched Grad-CAM (also for frozen backbones), grounding (share of Grad-CAM and patch-map mass inside the box, pointing game, chance level), paired comparison (disagreement, oracle, complementarity, Yule's Q, exact McNemar test). |
 | **Experiments** (`scripts/run_experiments.py`) | Suites `baselines`, `fusion`, `ablation`, `frozen` over datasets and seeds; skips finished runs, resumes interrupted ones; mean ± std tables in Markdown, LaTeX and CSV with the protocol column and paired tests against a reference model. |
-| **Figures** (`plot_results.py`, `figures/results/`) | Training curves, reliability diagram, per-class accuracy, confusion matrix, robustness, routing curve, Grad-CAM / patch-map gallery; every footnote states dataset, split, image count and protocol. |
+| **Figures** (`plot_results.py`, `scripts/plot_examples.py`, `scripts/plot_reported_results.py`) | Per-step training curves, reliability diagram, per-class accuracy, confusion matrix, robustness, routing curve, Grad-CAM / patch-map gallery; dataset images with boxes and the robustness test conditions; bar charts of the presentation's reported results. Every footnote states dataset, split, image count and protocol. |
 | **Tests** (`tests/`) | 45 unit and end-to-end tests on a generated dataset. |
 
 ## 3. Verification
@@ -73,7 +73,7 @@ These checks concern the code. Accuracy of the improved pipeline on the benchmar
 | `--no-fusion-conv` | `--no-head-conv` |
 | `--no-patch-module --no-fusion-conv` | `--mode swin_only --no-head-conv` |
 | `python evaluate.py --data-root /path --checkpoint .../best_model.pth --per-category` | `python evaluate.py --checkpoint runs/cub/swin_cnn/seed0/best.pth` (per-category report included for CUB) |
-| `best_model.pth`, `training_log.csv` | `best.pth`, `last.pth`, `history.csv`, `history.jsonl`, `test_metrics.json` |
+| `best_model.pth`, `training_log.csv` | `best.pth`, `last.pth`, `history.csv`, `history.jsonl`, `steps.csv`, `test_metrics.json` |
 | `python visualize.py ... --output fig5.png` | unchanged; output goes to `figures/results/` by default; `plot_results.py` adds the result figures |
 
 Checkpoints from the previous code (`best_model.pth`) still load in `evaluate.py` and `visualize.py`.
@@ -89,7 +89,7 @@ Checkpoints from the previous code (`best_model.pth`) still load in `evaluate.py
 | training code inside `train.py` | `training/` (loss, optimizer and schedule, loop, checkpoints); `train.py` wires it together |
 | evaluation code inside `evaluate.py` | `evaluation/` (runner, metrics, tables), `analysis/` (Grad-CAM, grounding, comparisons, figures) |
 | `figures/*.jpg` | `figures/presentation/*.jpg`; new figures in `figures/results/` |
-| – | `compare.py`, `plot_results.py`, `scripts/run_experiments.py`, `utils/`, `tests/`, `datasets/README.md` |
+| – | `compare.py`, `plot_results.py`, `scripts/run_experiments.py`, `scripts/plot_examples.py`, `scripts/plot_reported_results.py`, `utils/`, `tests/`, `datasets/README.md` |
 
 ## 6. Still open
 

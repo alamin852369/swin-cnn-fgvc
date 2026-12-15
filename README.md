@@ -98,13 +98,15 @@ The code is arranged by function. The four scripts at the top level only parse o
 ├── analysis/            # INTERPRETATION: hooks and Grad-CAM, grounding, complementarity tests, figures
 ├── utils/               # SHARED: tensor placement and precision, seeding, run records
 ├── scripts/
-│   └── run_experiments.py   # suites x datasets x seeds, mean ± std summary tables
+│   ├── run_experiments.py   # suites x datasets x seeds, mean ± std summary tables
+│   ├── plot_reported_results.py  # charts of the presentation's reported results
+│   └── plot_examples.py     # dataset images with boxes, and the robustness test conditions
 ├── tests/               # unit and end-to-end tests on a tiny generated dataset
 ├── 2026_improvements/   # what changed in the 2026 upgrade, why, how it was checked, old -> new commands
 ├── datasets/            # STORAGE: downloaded datasets and feature caches (not tracked, see datasets/README.md)
 ├── figures/
-│   ├── presentation/    #   figures of the final presentation
-│   └── results/         #   figures produced by plot_results.py and visualize.py
+│   ├── presentation/    #   figures of the final presentation and charts of its reported results
+│   └── results/         #   figures produced by plot_results.py, plot_examples.py and visualize.py
 └── requirements.txt
 ```
 
@@ -177,6 +179,7 @@ mixed up.
 |---|---|
 | `config.json` | arguments, model config, protocol, split sizes and hashes, parameter counts, code commit, library versions |
 | `history.csv`, `history.jsonl` | per epoch: training loss terms and accuracy, validation top-1 / NLL / ECE of every head, learning rate |
+| `steps.csv` | per optimizer step: learning rate, training loss and top-1 (the training curves) |
 | `best.pth`, `last.pth` | selected weights; full state (optimizer, schedule, random streams, history) for `--resume auto` |
 | `test/` | `metrics.json`, `predictions.npz`, `per_class.csv`, `confusion.csv`, `confusion.png` |
 | `test_metrics.json` | test metrics of the selected weights with the protocol, read by the summary tables |
@@ -238,10 +241,22 @@ same images and seeds. Arguments after `--` go to every `train.py` call.
 python plot_results.py --run runs/cub/swin_cnn/seed0 --gallery 6
 ```
 
-writes `figures/results/<dataset>_<mode>_seed<k>/`: training curves, reliability diagram, per-class accuracy,
-confusion matrix, robustness (after `evaluate.py --perturb...`), routing curve (routing runs) and a gallery of test
-images with the annotated box, the local patch map A and Grad-CAM, true and predicted class. Each figure's footnote
-states the dataset, split, number of images and the run protocol.
+writes `figures/results/<dataset>_<mode>_seed<k>/`: training curves (per optimizer step, with a moving average,
+and validation points per epoch), reliability diagram, per-class accuracy, confusion matrix, robustness (after
+`evaluate.py --perturb...`), routing curve (routing runs) and a gallery of test images with the annotated box, the
+local patch map A and Grad-CAM, true and predicted class. Each figure's footnote states the dataset, split, number of
+images and the run protocol.
+
+`scripts/plot_examples.py` shows the data itself: test images with their annotated boxes, and one image under every
+robustness condition that `evaluate.py --perturb-all` scores (six corruptions and the two box masks).
+
+```bash
+python scripts/plot_examples.py --dataset cub --samples 8 --severity 3   # -> figures/results/cub_examples/
+```
+
+![CUB-200-2011 test images with annotated boxes](figures/results/cub_examples/samples.png)
+
+![Robustness test conditions on one CUB-200-2011 test image](figures/results/cub_examples/perturbations.png)
 
 `visualize.py` draws the presentation-style figures for chosen image files:
 
@@ -281,6 +296,8 @@ Top-1 accuracy (%) on the test split, as reported in the final project presentat
 | Stanford Dogs | 120 | 12,000 | 8,580 | 91.8 (IELT) | **93.2** |
 | NA-Birds | 555 | 23,929 | 24,633 | 91.5 (FFVT) | **91.8** |
 | Oxford Flowers-102 | 102 | 1,020 | 6,149 | 99.6 (IELT) | **99.6** |
+
+![Reported test accuracy of SwinCNN and the best previous method](figures/presentation/reported_accuracy.png)
 
 <details>
 <summary>Full comparison with previous methods</summary>
@@ -324,6 +341,8 @@ Top-1 accuracy (%) on the test split, as reported in the final project presentat
 | ViT | ✓ | ✓ | ✗ | 90.15 |
 | ViT | ✓ | ✓ | ✓ | **91.00** (+0.70) |
 
+![Reported ablation on CUB-200-2011](figures/presentation/reported_ablation.png)
+
 Adding the patch-wise map without the fusion convolution lowers accuracy slightly on both backbones. The gain
 comes from the full fusion block. The differences are of the order of one standard error, so multi-seed runs
 (`scripts/run_experiments.py --suite ablation`) are needed to tell them apart.
@@ -343,6 +362,8 @@ category. The average row is the unweighted mean over the seven categories.
 | Warbler | 740 | 94.09 | 94.08 | 94.73 | 94.46 | 94.41 | 94.27 |
 | Wren | 210 | 93.66 | 94.23 | 91.43 | 93.33 | 92.53 | 93.78 |
 | **Average** | 344 | 87.94 | **88.36** | 86.94 | **87.92** | 87.42 | **88.14** |
+
+![Reported F1 per bird category](figures/presentation/reported_per_category.png)
 
 ### Visual interpretability
 

@@ -1,7 +1,7 @@
 """Result figures of a training run, written to figures/results/<dataset>_<mode>_seed<k>/.
 
 From the run folder (no model needed):
-  training_curves.png     training loss, training and validation top-1 per epoch
+  training_curves.png     training loss and top-1 per optimizer step, validation top-1 per epoch
   reliability.png         calibration of the test predictions
   per_class.png           hardest classes and the per-class accuracy distribution
   confusion.png           row-normalized test confusion matrix
@@ -62,8 +62,13 @@ def main(argv=None):
                 f"protocol: {protocol['training']}, {protocol['epochs']} epoch(s), {protocol['selection']}")
 
     history = [json.loads(line) for line in (run / "history.jsonl").read_text(encoding="utf-8").splitlines() if line]
+    steps = None
+    if (run / "steps.csv").exists():
+        with open(run / "steps.csv", encoding="utf-8", newline="") as f:
+            steps = list(csv.DictReader(f))
     if history:
-        figures.training_curves(history, out / "training_curves.png", note("train / validation", config["data"]["train_size"]))
+        figures.training_curves(history, out / "training_curves.png",
+                                note("train / validation", config["data"]["train_size"]), steps=steps)
         made.append("training_curves.png")
 
     pred_file = run / "test" / "predictions.npz"

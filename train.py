@@ -25,6 +25,7 @@ Examples:
 Outputs (in --output-dir, default runs/<dataset>/<mode>/seed<seed>):
     config.json         arguments, model config, protocol, data splits, parameter counts, code version
     history.csv/.jsonl  per-epoch training and validation metrics
+    steps.csv           loss, accuracy and learning rate of every optimizer step
     best.pth, last.pth  selected weights; full state for --resume
     test/               metrics.json, predictions.npz, per_class.csv, confusion.csv/.png
     test_metrics.json   test metrics of the selected weights with the protocol, for tables
@@ -245,6 +246,8 @@ def main(argv=None):
         print(f"Resumed from {resume} at epoch {start_epoch}")
     elif args.resume not in (None, "auto"):
         raise FileNotFoundError(args.resume)
+    if start_epoch == 0 and (out_dir / "steps.csv").exists():
+        (out_dir / "steps.csv").unlink()  # a fresh run starts a fresh step log
 
     params = parameter_counts(model)
     write_json(out_dir / "config.json", {
@@ -259,8 +262,18 @@ def main(argv=None):
     for epoch in range(start_epoch, args.epochs):
         train_loader.generator.manual_seed(args.seed * 100_003 + epoch)
         start = time.perf_counter()
-        stats = train_one_epoch(model, train_loader, optimizer, lr_at, state, weights, placement, args.precision,
-                                args.accum_steps, desc=f"epoch {epoch + 1}/{args.epochs}")
+        with open(out_dir / "steps.csv", "a", newline="", encoding="utf-8") as step_file:
+            step_log = csv.writer(step_file)
+            if step_file.tell() == 0:
+                step_log.writerow(["epoch", "step", "lr", "loss", "top1"])
+
+            def on_step(step, lr, loss, top1):
+                step_log.writerow([epoch + 1, step, f"{lr:.6g}", f"{loss:.5f}", f"{top1:.2f}"])
+                step_file.flush()
+
+            stats = train_one_epoch(model, train_loader, optimizer, lr_at, state, weights, placement,
+                                    args.precision, args.accum_steps, desc=f"epoch {epoch + 1}/{args.epochs}",
+                                    on_step=on_step)
         row = {"epoch": epoch + 1, **{f"train_{k}": v for k, v in stats.items()}}
         if val_loader is not None:
             outputs = collect_outputs(model, val_loader, placement, args.precision, desc="validation")
