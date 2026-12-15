@@ -8,6 +8,7 @@ evaluate_split writes into its output folder:
   confusion.png    row-normalized confusion matrix
 """
 
+import csv
 import time
 from pathlib import Path
 
@@ -42,13 +43,13 @@ def collect_outputs(model, loader, placement, precision="fp32", desc="eval"):
             out = model(b.get("image"), features=b.get("features"), route=False)
         for k in HEADS:
             if k in out:
-                heads.setdefault(k, []).append(out[k].float().cpu())
+                heads.setdefault(k, []).append(out[k].float().numpy(force=True))
         labels.append(batch["label"])
         indices.append(batch["index"])
         if "box" in batch:
             boxes.append(batch["box"])
     result = {"labels": torch.cat(labels).numpy(), "indices": torch.cat(indices).numpy(),
-              "heads": {k: torch.cat(v).numpy() for k, v in heads.items()}}
+              "heads": {k: np.concatenate(v) for k, v in heads.items()}}
     if boxes:
         result["boxes"] = torch.cat(boxes).numpy()
     if getattr(model, "routing", False):
@@ -96,10 +97,11 @@ def save_outputs(out_dir, outputs, metrics, class_names, figure=True):
     pred = outputs["heads"]["logits"].argmax(1)
     acc = per_class_accuracy(pred, labels, k)
     counts = np.bincount(labels, minlength=k)
-    with open(out_dir / "per_class.csv", "w", encoding="utf-8") as f:
-        f.write("class,name,images,top1\n")
+    with open(out_dir / "per_class.csv", "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["class", "name", "images", "top1"])
         for i, name in enumerate(class_names):
-            f.write(f'{i},"{name}",{counts[i]},{"" if np.isnan(acc[i]) else f"{acc[i]:.2f}"}\n')
+            writer.writerow([i, name, int(counts[i]), "" if np.isnan(acc[i]) else f"{acc[i]:.2f}"])
     cm = confusion_matrix(pred, labels, k)
     np.savetxt(out_dir / "confusion.csv", cm, fmt="%d", delimiter=",")
     if figure:

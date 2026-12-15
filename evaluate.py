@@ -26,11 +26,14 @@ Outputs (in --output-dir, default <checkpoint folder>/eval_<split>):
 import argparse
 from pathlib import Path
 
+import numpy as np
+
 from analysis.grounding import grounding_scores
 from evaluation.metrics import classification_metrics
 from evaluation.runner import HEAD_NAMES, collect_outputs, evaluate_split, measure_latency
 from evaluation.tables import to_markdown, write_tables
-from fgvc_data import DATA_DIR, DATASETS, HubImageDataset, load_split, plan_splits
+from fgvc_data import DATA_DIR, DATASETS, HubImageDataset, load_split, plan_splits, stratified_subset
+from fgvc_data.hub import read_labels
 from fgvc_data.robustness import MASKS, SEVERITY, parse_perturbation
 from models import load_checkpoint, parameter_counts
 from utils.repro import read_json, write_json
@@ -56,6 +59,8 @@ def parse_args(argv=None):
     p.add_argument("--grounding", action="store_true", help="Grad-CAM and patch-map energy / pointing in the box")
     p.add_argument("--grounding-limit", type=int, help="Score at most this many images")
     p.add_argument("--latency-images", type=int, default=32, help="Images timed one by one; 0 skips timing")
+    p.add_argument("--max-images", type=int, help="Score a class-stratified subset of this size (recorded in the "
+                                                    "metrics); default: the whole split")
     p.add_argument("--no-figure", action="store_true")
     return p.parse_args(argv)
 
@@ -86,12 +91,21 @@ def main(argv=None):
         split_name = spec.test_split if args.split == "test" else args.split
         hf_split, indices = load_split(spec, split_name, source, hub_cache, data["revision"]), None
 
+    subset = None
+    if args.max_images:
+        pool = np.arange(len(hf_split)) if indices is None else np.asarray(indices)
+        if args.max_images < len(pool):
+            labels = read_labels(hf_split, spec)[pool]
+            indices = pool[stratified_subset(labels, args.max_images / len(pool), seed=0)]
+            subset = {"images": int(len(indices)), "of": int(len(pool)), "sampling": "class-stratified, seed 0"}
     base_ds = dataset(hf_split, indices)
     print(f"{spec.title} | {config['mode']} | {config['backbone']} | split {args.split} ({len(base_ds)} images) | "
           f"checkpoint epoch {ckpt.get('epoch', '?')}")
     metrics, outputs = evaluate_split(model, base_ds, out_dir, placement, args.precision, args.batch_size,
                                       args.num_workers, groups=groups, figure=not args.no_figure)
     metrics["parameters"] = parameter_counts(model)
+    if subset:
+        metrics["subset"] = subset
 
     run_config = Path(args.checkpoint).parent / "config.json"
     if run_config.exists():
@@ -99,7 +113,10 @@ def main(argv=None):
 
     rows = [{"Head": HEAD_NAMES[k], "Top-1": m["top1"], "±SE": m["top1_se"], "Top-5": m["top5"],
              "NLL": m["nll"], "ECE (%)": m["ece"], "Brier": m["brier"]} for k, m in metrics["heads"].items()]
-    summary = ["# Evaluation summary\n", to_markdown(rows, list(rows[0]), digits=2)]
+    summary = ["# Evaluation summary\n"]
+    if subset:
+        summary.append(f"\nScored on a class-stratified subset: {subset['images']} of {subset['of']} images.\n\n")
+    summary.append(to_markdown(rows, list(rows[0]), digits=2))
     inv = metrics["branch_invocation"]
     summary.append(f"\nBranch invocation: global {inv['global']:.1f}%, local {inv['local']:.1f}%\n")
     for k, m in metrics["heads"].items():

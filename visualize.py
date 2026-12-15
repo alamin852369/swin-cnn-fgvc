@@ -14,6 +14,7 @@ Examples:
 """
 
 import argparse
+from pathlib import Path
 
 import matplotlib
 
@@ -35,7 +36,7 @@ def main(argv=None):
     p.add_argument("--checkpoints", nargs="+", required=True, help="One row group per checkpoint")
     p.add_argument("--names", nargs="+", help="Row label per checkpoint (default: Model 1, Model 2, ...)")
     p.add_argument("--images", nargs="+", required=True)
-    p.add_argument("--output", default="gradcam.png")
+    p.add_argument("--output", default="figures/results/gradcam.png")
     p.add_argument("--no-patch-maps", action="store_true", help="Only show Grad-CAM rows")
     args = p.parse_args(argv)
 
@@ -56,11 +57,11 @@ def main(argv=None):
         for x in inputs:
             if model.backbone is not None:
                 cam, out = grad_cam(model, x)
-                cams.append(cam[0].cpu().numpy())
+                cams.append(cam[0].numpy(force=True))
             else:
                 with torch.no_grad():
                     out = model(x)
-            patches.append(out["local_map"][0].float().cpu().numpy() if "local_map" in out else None)
+            patches.append(out["local_map"][0].float().numpy(force=True) if "local_map" in out else None)
         if not args.no_patch_maps and patches[0] is not None:
             rows.append((f"{name}: patch-wise feature map", [("patch", pm) for pm in patches]))
         if cams:
@@ -84,6 +85,7 @@ def main(argv=None):
                 ax.imshow(cam, cmap="jet", alpha=0.5)
         axes[r, 0].set_title(title, loc="left", fontsize=11)
     fig.tight_layout()
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.output, dpi=150)
     print(f"Saved {args.output}")
 

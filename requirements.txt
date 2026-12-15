@@ -1,8 +1,11 @@
-torch>=2.0
-torchvision>=0.15
-timm>=0.9
+torch>=2.6
+torchvision>=0.21
+timm>=1.0
+datasets>=3.0       # Hugging Face Hub datasets
+huggingface_hub
 numpy
 pillow
 tqdm
-scipy        # Stanford Dogs and Oxford Flowers-102 annotation files (.mat)
-matplotlib   # visualize.py
+scipy               # exact McNemar test (compare.py)
+matplotlib          # figures
+pytest              # tests/

@@ -122,7 +122,7 @@ def aggregate(args):
                     "Balanced": fmt_mean_std([h["balanced_top1"] for h in heads]),
                     "NLL": fmt_mean_std([h["nll"] for h in heads], 3),
                     "ECE (%)": fmt_mean_std([h["ece"] for h in heads]),
-                    "Params (M)": f"{mean_std([r['parameters']['total'] for r in records])[0] / 1e6:.1f}",
+                    "Params (M)": f"{mean_std([r['parameters']['total'] for r in records])[0] / 1e6:.2f}",
                     "Local calls (%)": f"{mean_std([r['metrics']['branch_invocation']['local'] for r in records])[0]:.1f}",
                     "Δ vs ref": fmt_mean_std(deltas) if deltas else ("ref" if name == ref else "–"),
                     "Compl.": fmt_mean_std(compls) if compls else "–",

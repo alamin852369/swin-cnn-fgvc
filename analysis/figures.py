@@ -1,0 +1,189 @@
+"""Result figures: training curves, calibration, per-class accuracy, robustness, routing, and
+Grad-CAM / patch-map galleries.
+
+Every chart carries a footnote with the dataset, split, image count and run protocol, so a
+figure from a short or partial run cannot be mistaken for a fully trained model.
+"""
+
+import textwrap
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+from matplotlib.patches import Rectangle  # noqa: E402
+from matplotlib.ticker import MaxNLocator  # noqa: E402
+
+BLUE, ORANGE = "#257de0", "#f47230"   # categorical order: first series, second series
+INK, MUTED, GRID = "#1f2328", "#59636e", "#e6e8eb"
+
+
+def _style(ax, grid_axis="y"):
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(MUTED)
+    ax.tick_params(colors=MUTED, labelsize=9)
+    ax.xaxis.label.set_color(INK)
+    ax.yaxis.label.set_color(INK)
+    if grid_axis:
+        ax.grid(axis=grid_axis, color=GRID, linewidth=0.8)
+        ax.set_axisbelow(True)
+
+
+def _finish(fig, path, title, note):
+    width_in, height_in = fig.get_size_inches()
+    fig.suptitle(title, x=0.01, ha="left", fontsize=12, color=INK, fontweight="bold")
+    bottom = 0.0
+    if note:
+        lines = textwrap.wrap(note, width=max(40, int(width_in * 15)))
+        fig.text(0.01, 0.01, "\n".join(lines), ha="left", va="bottom", fontsize=8, color=MUTED)
+        bottom = (0.16 * len(lines) + 0.1) / height_in
+    fig.tight_layout(rect=(0, bottom, 1, 1 - 0.45 / height_in))
+    fig.savefig(path, dpi=160)
+    plt.close(fig)
+
+
+def training_curves(history, path, note=""):
+    """Training loss and validation top-1 per epoch, one panel each (two scales, two charts)."""
+    epochs = [r["epoch"] for r in history]
+    fig, (a, b) = plt.subplots(1, 2, figsize=(9, 3.4))
+    a.plot(epochs, [r["train_loss"] for r in history], color=BLUE, linewidth=2, marker="o", markersize=6)
+    a.set_xlabel("Epoch")
+    a.set_ylabel("Training loss")
+    _style(a)
+    if any("val_top1" in r for r in history):
+        b.plot(epochs, [r.get("train_top1") for r in history], color=ORANGE, linewidth=2, marker="o",
+               markersize=6, label="Training (augmented)")
+        b.plot(epochs, [r.get("val_top1") for r in history], color=BLUE, linewidth=2, marker="o", markersize=6,
+               label="Validation")
+        b.legend(frameon=False, fontsize=9, labelcolor=INK)
+    else:
+        b.plot(epochs, [r.get("train_top1") for r in history], color=BLUE, linewidth=2, marker="o", markersize=6)
+    b.set_xlabel("Epoch")
+    b.set_ylabel("Top-1 accuracy (%)")
+    _style(b)
+    for ax in (a, b):
+        ax.set_xticks(epochs if len(epochs) <= 12 else ax.get_xticks())
+    _finish(fig, path, "Training progress", note)
+
+
+def reliability_diagram(logits, labels, path, n_bins=15, note=""):
+    """Accuracy against confidence per bin; the diagonal is perfect calibration."""
+    z = logits - logits.max(1, keepdims=True)
+    p = np.exp(z) / np.exp(z).sum(1, keepdims=True)
+    conf, pred = p.max(1), p.argmax(1)
+    correct = pred == labels
+    edges = np.linspace(0, 1, n_bins + 1)
+    centers, accs, counts = [], [], []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        m = (conf > lo) & (conf <= hi)
+        if m.any():
+            centers.append((lo + hi) / 2)
+            accs.append(correct[m].mean())
+            counts.append(m.sum())
+    ece = sum(c / len(labels) * abs(a - x) for x, a, c in zip(centers, accs, counts))
+    fig, ax = plt.subplots(figsize=(4.6, 4.2))
+    ax.plot([0, 1], [0, 1], color=MUTED, linewidth=1, linestyle="--", label="Perfect calibration")
+    ax.bar(centers, accs, width=0.9 / n_bins, color=BLUE, edgecolor="white", linewidth=1, label="Accuracy in bin")
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.set_xlabel("Confidence")
+    ax.set_ylabel("Accuracy")
+    ax.legend(frameon=False, fontsize=9, loc="upper left", labelcolor=INK)
+    ax.text(0.98, 0.04, f"ECE {100 * ece:.2f}%", ha="right", fontsize=10, color=INK, transform=ax.transAxes)
+    _style(ax, grid_axis=None)
+    _finish(fig, path, "Calibration (reliability diagram)", note)
+
+
+def per_class_accuracy(acc, class_names, path, n=15, note=""):
+    """The n classes with the lowest accuracy, and the distribution over all classes."""
+    order = np.argsort(np.nan_to_num(acc, nan=101.0))[:n]
+    fig, (a, b) = plt.subplots(1, 2, figsize=(10, 0.32 * n + 1.6), gridspec_kw={"width_ratios": [1.5, 1]})
+    names = [class_names[i].split(".", 1)[-1].replace("_", " ")[:28] for i in order]
+    a.barh(range(len(order)), acc[order], color=BLUE, height=0.7)
+    a.set_yticks(range(len(order)), names, fontsize=8, color=INK)
+    a.invert_yaxis()
+    a.set_xlim(0, 100)
+    a.set_xlabel("Top-1 accuracy (%)")
+    a.set_title(f"Hardest {len(order)} classes", loc="left", fontsize=10, color=INK)
+    for y, v in enumerate(acc[order]):
+        a.text(v + 1, y, f"{v:.0f}", va="center", fontsize=8, color=MUTED)
+    _style(a, grid_axis="x")
+    valid = acc[~np.isnan(acc)]
+    b.hist(valid, bins=np.linspace(0, 100, 21), color=BLUE, edgecolor="white", linewidth=1)
+    b.axvline(valid.mean(), color=ORANGE, linewidth=2, label=f"Mean per class {valid.mean():.1f}%")
+    b.set_xlabel("Top-1 accuracy (%)")
+    b.set_ylabel("Classes")
+    b.yaxis.set_major_locator(MaxNLocator(integer=True))
+    b.set_title("All classes", loc="left", fontsize=10, color=INK)
+    b.legend(frameon=False, fontsize=9, labelcolor=INK)
+    _style(b)
+    _finish(fig, path, "Per-class accuracy", note)
+
+
+def robustness_bars(rows, path, note=""):
+    """Top-1 per test condition; the clean accuracy is the reference line."""
+    clean = next(r["Top-1"] for r in rows if r["Test set"] == "clean")
+    others = [r for r in rows if r["Test set"] != "clean"]
+    fig, ax = plt.subplots(figsize=(7.6, 0.42 * len(others) + 1.6))
+    ax.barh(range(len(others)), [r["Top-1"] for r in others], color=BLUE, height=0.65)
+    ax.axvline(clean, color=ORANGE, linewidth=2, label=f"Clean {clean:.1f}%")
+    ax.set_yticks(range(len(others)), [r["Test set"] for r in others], fontsize=9, color=INK)
+    ax.invert_yaxis()
+    ax.set_xlim(0, 100)
+    ax.set_xlabel("Top-1 accuracy (%)")
+    for y, r in enumerate(others):  # values in one column right of the plot, clear of the reference line
+        ax.text(102, y, f"{r['Top-1']:.1f} ({r['Δ Top-1']:+.1f})", va="center", fontsize=8, color=MUTED,
+                clip_on=False)
+    ax.legend(frameon=False, fontsize=9, loc="lower right", bbox_to_anchor=(1, 1), labelcolor=INK)
+    _style(ax, grid_axis="x")
+    _finish(fig, path, "Robustness to corruptions and box masking", note)
+
+
+def routing_curve(curve, path, threshold=None, note=""):
+    """Accuracy against the share of images sent to the local branch."""
+    x = [r["invocation_rate"] for r in curve]
+    y = [r["top1"] for r in curve]
+    fig, ax = plt.subplots(figsize=(5.2, 3.8))
+    ax.plot(x, y, color=BLUE, linewidth=2, marker="o", markersize=6)
+    if threshold is not None:
+        r = min(curve, key=lambda r: abs(r["threshold"] - threshold))
+        ax.scatter([r["invocation_rate"]], [r["top1"]], s=90, color=ORANGE, zorder=3,
+                   label=f"Operating point (threshold {threshold:g})")
+        ax.legend(frameon=False, fontsize=9, labelcolor=INK)
+    ax.set_xlabel("Images routed to the local branch (%)")
+    ax.set_ylabel("Top-1 accuracy (%)")
+    _style(ax)
+    _finish(fig, path, "Confidence routing", note)
+
+
+def gallery(rows, path, title, note=""):
+    """Grid of image panels. rows: [(row label, [panel, ...])]; a panel is a dict with
+    "image" (H, W, 3), optional "cam" or "patch" map, optional "box" and "caption"."""
+    n_cols = max(len(cells) for _, cells in rows)
+    fig, axes = plt.subplots(len(rows), n_cols, figsize=(2.5 * n_cols, 2.75 * len(rows) + 0.6), squeeze=False)
+    for r, (label, cells) in enumerate(rows):
+        for c in range(n_cols):
+            ax = axes[r, c]
+            ax.axis("off")
+            if c >= len(cells):
+                continue
+            cell = cells[c]
+            if "patch" in cell:
+                ax.imshow(cell["patch"], cmap="viridis")
+                y, x = np.unravel_index(np.argmax(cell["patch"]), cell["patch"].shape)
+                ax.add_patch(Rectangle((x - 0.5, y - 0.5), 1, 1, fill=False, edgecolor="red", linewidth=2))
+            else:
+                ax.imshow(cell["image"])
+                if "cam" in cell:
+                    ax.imshow(cell["cam"], cmap="jet", alpha=0.5)
+                if cell.get("box") is not None:
+                    x0, y0, x1, y1 = cell["box"]
+                    ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor="#2ea043", linewidth=1.5))
+            if cell.get("caption"):
+                ax.set_title(cell["caption"], fontsize=7.5, color=cell.get("caption_color", INK))
+        axes[r, 0].text(-0.06, 0.5, label, transform=axes[r, 0].transAxes, rotation=90, ha="right", va="center",
+                        fontsize=9, color=INK)
+    _finish(fig, path, title, note)

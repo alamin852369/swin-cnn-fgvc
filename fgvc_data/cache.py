@@ -38,7 +38,7 @@ class FeatureCache(Dataset):
         self.with_images = with_images
         if with_images and not self.meta["with_images"]:
             raise ValueError(f"{directory} holds no images; rebuild it with images")
-        self._features = self._images = None  # memory maps, opened in each loader process
+        self._features = self._images = None  # file-backed arrays, opened in each loader process
 
     def __len__(self):
         return len(self.labels)
@@ -83,7 +83,7 @@ def build_feature_cache(backbone, dataset, directory, key, placement, precision=
         x = batch["image"].to(placement)
         with autocast(placement, precision):
             f = backbone(x)
-        f = f.float().cpu().numpy().astype(np.float16)
+        f = f.float().numpy(force=True).astype(np.float16)
         if features is None:
             features = open_memmap(directory / "features.npy", mode="w+", dtype=np.float16,
                                    shape=(len(dataset),) + f.shape[1:])

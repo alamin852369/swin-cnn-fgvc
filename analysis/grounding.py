@@ -19,8 +19,8 @@ def box_scores(maps, boxes):
     """Energy-in-box and pointing hit per map; maps (B, H, W), boxes (B, 4) as x0, y0, x1, y1."""
     energy, hits, area = [], [], []
     for m, (x0, y0, x1, y1) in zip(maps, boxes.tolist()):
-        total = m.sum().item()
-        inside = m[y0:y1, x0:x1].sum().item()
+        total = float(m.sum())
+        inside = float(m[y0:y1, x0:x1].sum())
         energy.append(inside / total if total > 0 else float("nan"))
         y, x = divmod(int(m.argmax()), m.shape[1])
         hits.append(float(x0 <= x < x1 and y0 <= y < y1))
@@ -50,12 +50,12 @@ def grounding_scores(model, dataset, placement, precision="fp32", batch_size=16,
                     cams, out = None, model(b["image"])
         size = b["image"].shape[-2:]
         if cams is not None:
-            e, p, area = box_scores(cams.cpu(), boxes)
+            e, p, area = box_scores(cams.float().numpy(force=True), boxes)
             scores["gradcam_energy"] += e
             scores["gradcam_pointing"] += p
         pm = patch_maps(out, size)
         if pm is not None:
-            e, p, area = box_scores(pm.cpu(), boxes)
+            e, p, area = box_scores(pm.float().numpy(force=True), boxes)
             scores["patch_energy"] += e
             scores["patch_pointing"] += p
         scores["box_area"] += area
