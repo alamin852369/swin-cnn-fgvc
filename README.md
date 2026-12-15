@@ -139,7 +139,7 @@ The pretrained backbone weights are downloaded automatically by timm on the firs
 ## Training
 
 ```bash
-python train.py --data-root /path/to/data --dataset cub --output-dir runs/cub_swin_cnn --device cuda:0
+python train.py --data-root /path/to/data --dataset cub --output-dir runs/cub_swin_cnn
 ```
 
 Each experiment in the results maps to a set of flags:
@@ -153,16 +153,6 @@ Each experiment in the results maps to a set of flags:
 | Table 4: the same three rows with ViT | add `--backbone vit_b` |
 | Table 3: per-category comparison | train the Swin-only baseline and SwinCNN on CUB, then run `evaluate.py --per-category` on both |
 | Figs. 5 and 6 | `visualize.py`, see [Visualization](#visualization) |
-
-| Setting | Value |
-|---|---|
-| Input size | resize to 510 x 510, crop 384 x 384 |
-| Augmentation | random crop, horizontal flip, Gaussian blur (p=0.1), sharpness (p=0.1) |
-| Optimizer | SGD, momentum 0.9, weight decay 1e-8 |
-| Learning rate | 5e-4, linear warmup for 5 epochs, then cosine decay to 0, updated every optimizer step |
-| Batch size | 8, with 4 accumulation steps (effective batch 32) |
-| Epochs | 100 |
-| Seed | 0 (`--seed`) |
 
 The script writes `training_log.csv` (loss and accuracy of both heads for every epoch) and saves `best_model.pth`
 whenever the main-head test accuracy improves. The checkpoint stores the dataset and model settings, so the

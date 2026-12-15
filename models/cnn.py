@@ -1,15 +1,16 @@
-"""Lightweight patch-wise CNN branch.
+"""Local branch: the lightweight patch-wise CNN.
 
 A convolution whose kernel size and stride both equal the backbone stride splits the image
 into the same grid as the backbone feature map: 32 x 32 patches and a 12 x 12 grid for Swin
 at 384 x 384, 16 x 16 patches and a 24 x 24 grid for ViT-B/16. Each output channel is tied
-to one class, so the output can be read as a per-patch class score map.
+to one class, so the output is a per-patch class score map, and its global average is a
+classifier on its own (the auxiliary head).
 """
 
 import torch.nn as nn
 
 
-class CNNFeatureExtractor(nn.Module):
+class PatchCNN(nn.Module):
     def __init__(self, num_classes=200, patch_size=32):
         super().__init__()
         self.conv1 = nn.Conv2d(3, num_classes, kernel_size=patch_size, stride=patch_size)
@@ -21,3 +22,6 @@ class CNNFeatureExtractor(nn.Module):
         x = self.relu(x)
         x = self.conv2(x)   # (B, num_classes, 12, 12)
         return x
+
+
+CNNFeatureExtractor = PatchCNN  # name used by the original code

@@ -1,97 +1,171 @@
-"""Evaluate a trained checkpoint on the test split of the dataset it was trained on.
+"""Evaluate a checkpoint: accuracy, calibration, per-class and per-category results, robustness,
+grounding and inference time.
 
 Examples:
-    python evaluate.py --data-root /path/to/data --checkpoint runs/cub_swin_cnn/best_model.pth
+    python evaluate.py --checkpoint runs/cub/swin_cnn/seed0/best.pth
 
-    # Table 3: precision, recall and F1 per generic bird category on CUB-200-2011
-    python evaluate.py --data-root /path/to/data --checkpoint runs/cub_swin_cnn/best_model.pth --per-category
+    # Robustness: ImageNet-C style corruptions (severity 3) and box masking
+    python evaluate.py --checkpoint runs/cub/swin_cnn/seed0/best.pth --perturb-all --severity 3
+    python evaluate.py --checkpoint runs/cub/swin_cnn/seed0/best.pth --perturb mask:object_only mask:background_only
+
+    # Corrupted test splits shipped with Stanford Cars
+    python evaluate.py --checkpoint runs/cars/swin_cnn/seed0/best.pth --extra-splits
+
+    # Part-level grounding of Grad-CAM and of the patch map (CUB-200-2011, FGVC-Aircraft)
+    python evaluate.py --checkpoint runs/cub/swin_cnn/seed0/best.pth --grounding
+
+    # Original-code checkpoints load too (converted on the fly)
+    python evaluate.py --checkpoint best_model.pth
+
+Outputs (in --output-dir, default <checkpoint folder>/eval_<split>):
+    metrics.json, predictions.npz, per_class.csv, confusion.csv/.png    (see evaluation/runner.py)
+    robustness.md/.tex/.csv, grounding.json, latency.json                (when requested)
+    summary.md                                                           headline table
 """
 
 import argparse
+from pathlib import Path
 
-import torch
-from torch.utils.data import DataLoader
-from tqdm import tqdm
-
-from datasets import build_dataset
-from models import load_checkpoint
-
-# Generic CUB-200-2011 categories reported in Table 3 of the presentation
-CUB_GROUPS = ["Flycatcher", "Gull", "Sparrow", "Tern", "Vireo", "Warbler", "Wren"]
-
-
-def generic_category(class_name):
-    """'037.Acadian_Flycatcher' -> 'flycatcher' (the last word of the species name)."""
-    return class_name.split(".", 1)[-1].split("_")[-1].lower()
+from analysis.grounding import grounding_scores
+from evaluation.metrics import classification_metrics
+from evaluation.runner import HEAD_NAMES, collect_outputs, evaluate_split, measure_latency
+from evaluation.tables import to_markdown, write_tables
+from fgvc_data import DATA_DIR, DATASETS, HubImageDataset, load_split, plan_splits
+from fgvc_data.robustness import MASKS, SEVERITY, parse_perturbation
+from models import load_checkpoint, parameter_counts
+from utils.repro import read_json, write_json
+from utils.runtime import PRECISIONS, default_placement, make_loader
 
 
-def per_category_report(preds, labels, class_names, groups):
-    """Precision, recall and F1 (%) per generic category, micro-averaged over its classes.
-
-    precision = correct predictions / test images predicted as any class of the category
-    recall    = correct predictions / test images whose true class is in the category
-    """
-    rows = []
-    for group in groups:
-        ids = torch.tensor([i for i, n in enumerate(class_names) if generic_category(n) == group.lower()])
-        if len(ids) == 0:
-            print(f"No class name ends with '{group}', skipped")
-            continue
-        in_true = torch.isin(labels, ids)
-        in_pred = torch.isin(preds, ids)
-        correct = (in_true & (preds == labels)).sum().item()
-        n_true, n_pred = in_true.sum().item(), in_pred.sum().item()
-        precision = 100 * correct / n_pred if n_pred else 0.0
-        recall = 100 * correct / n_true if n_true else 0.0
-        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-        rows.append((group, len(ids), n_true, precision, recall, f1))
-
-    print(f"\n{'Category':<12}{'Classes':>8}{'Images':>8}{'Precision':>11}{'Recall':>9}{'F1':>8}")
-    for group, n_cls, n_img, p, r, f1 in rows:
-        print(f"{group:<12}{n_cls:>8}{n_img:>8}{p:>11.2f}{r:>9.2f}{f1:>8.2f}")
-    if rows:
-        mean = [sum(row[k] for row in rows) / len(rows) for k in range(2, 6)]
-        print(f"{'Average':<12}{'':>8}{mean[0]:>8.0f}{mean[1]:>11.2f}{mean[2]:>9.2f}{mean[3]:>8.2f}")
-        print("(Average: unweighted mean over the categories)")
-
-
-def main():
-    p = argparse.ArgumentParser(description="Evaluate a SwinCNN checkpoint")
-    p.add_argument("--data-root", required=True, help="Folder that holds the dataset folders (see README)")
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description="Evaluate a checkpoint", formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     p.add_argument("--checkpoint", required=True)
-    p.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
-    p.add_argument("--batch-size", type=int, default=8)
-    p.add_argument("--num-workers", type=int, default=4)
-    p.add_argument("--per-category", action="store_true",
-                   help="Also report precision/recall/F1 per generic category (Table 3)")
-    p.add_argument("--groups", nargs="+", default=CUB_GROUPS,
-                   help="Generic categories for --per-category, matched to the last word of each class name")
-    args = p.parse_args()
+    p.add_argument("--split", default="test", help="test, val (the run's selection split) or any Hub split name")
+    p.add_argument("--data-dir", default=str(DATA_DIR))
+    p.add_argument("--data-source", help="Default: the one the checkpoint was trained with")
+    p.add_argument("--output-dir")
+    p.add_argument("--batch-size", type=int, default=16)
+    p.add_argument("--num-workers", type=int)
+    p.add_argument("--precision", default="fp32", choices=PRECISIONS)
+    p.add_argument("--groups", nargs="*", help="Generic categories for the per-category report "
+                                                 "(default: the dataset's, e.g. the CUB groups of Table 3)")
+    p.add_argument("--perturb", nargs="*", default=[], help="e.g. gaussian_noise:3 jpeg:5 mask:object_only")
+    p.add_argument("--perturb-all", action="store_true", help="Every corruption at --severity, and box masks if annotated")
+    p.add_argument("--severity", type=int, default=3)
+    p.add_argument("--extra-splits", action="store_true", help="Also score the dataset's extra evaluation splits")
+    p.add_argument("--grounding", action="store_true", help="Grad-CAM and patch-map energy / pointing in the box")
+    p.add_argument("--grounding-limit", type=int, help="Score at most this many images")
+    p.add_argument("--latency-images", type=int, default=32, help="Images timed one by one; 0 skips timing")
+    p.add_argument("--no-figure", action="store_true")
+    return p.parse_args(argv)
 
-    device = torch.device(args.device)
-    model, config, ckpt = load_checkpoint(args.checkpoint, device)
-    print(f"Loaded checkpoint from epoch {ckpt.get('epoch', '?')}: {config}")
 
-    dataset = build_dataset(config["dataset"], args.data_root, train=False)
-    loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers)
+def main(argv=None):
+    args = parse_args(argv)
+    placement = default_placement()
+    model, config, ckpt = load_checkpoint(args.checkpoint, placement)
+    spec = DATASETS[config["dataset"]]
+    data = {"source": None, "revision": None, "val_fraction": 0.1, "split_seed": 0, "train_fraction": 1.0,
+            "img_size": 510, "crop_size": 384, **config.get("data", {})}
+    source = args.data_source or data["source"]
+    hub_cache = str(Path(args.data_dir) / "hub")
+    out_dir = Path(args.output_dir or Path(args.checkpoint).parent / f"eval_{args.split}")
+    groups = spec.groups if args.groups is None else tuple(args.groups)
 
-    preds, cnn_preds, labels = [], [], []
-    with torch.no_grad():
-        for images, targets in tqdm(loader):
-            prediction, cnn_logits, _, _ = model(images.to(device))
-            preds.append(prediction.argmax(1).cpu())
-            if cnn_logits is not None:
-                cnn_preds.append(cnn_logits.argmax(1).cpu())
-            labels.append(targets)
-    preds, labels = torch.cat(preds), torch.cat(labels)
+    def dataset(hf_data, indices=None, perturb=None):
+        return HubImageDataset(hf_data, spec, indices, train=False, perturb=perturb,
+                               img_size=data["img_size"], crop_size=data["crop_size"])
 
-    print(f"Test accuracy (main head): {100 * (preds == labels).float().mean().item():.2f}%")
-    if cnn_preds:
-        cnn_preds = torch.cat(cnn_preds)
-        print(f"Test accuracy (CNN head):  {100 * (cnn_preds == labels).float().mean().item():.2f}%")
+    if args.split == "val":
+        plan = plan_splits(spec, source, hub_cache, data["revision"], data["val_fraction"], data["split_seed"],
+                           data["train_fraction"])
+        if plan.val_data is None:
+            raise SystemExit("This run had no validation set")
+        hf_split, indices = plan.val_data, plan.val_indices
+    else:
+        split_name = spec.test_split if args.split == "test" else args.split
+        hf_split, indices = load_split(spec, split_name, source, hub_cache, data["revision"]), None
 
-    if args.per_category:
-        per_category_report(preds, labels, dataset.class_names, args.groups)
+    base_ds = dataset(hf_split, indices)
+    print(f"{spec.title} | {config['mode']} | {config['backbone']} | split {args.split} ({len(base_ds)} images) | "
+          f"checkpoint epoch {ckpt.get('epoch', '?')}")
+    metrics, outputs = evaluate_split(model, base_ds, out_dir, placement, args.precision, args.batch_size,
+                                      args.num_workers, groups=groups, figure=not args.no_figure)
+    metrics["parameters"] = parameter_counts(model)
+
+    run_config = Path(args.checkpoint).parent / "config.json"
+    if run_config.exists():
+        metrics["protocol"] = read_json(run_config).get("protocol")
+
+    rows = [{"Head": HEAD_NAMES[k], "Top-1": m["top1"], "±SE": m["top1_se"], "Top-5": m["top5"],
+             "NLL": m["nll"], "ECE (%)": m["ece"], "Brier": m["brier"]} for k, m in metrics["heads"].items()]
+    summary = ["# Evaluation summary\n", to_markdown(rows, list(rows[0]), digits=2)]
+    inv = metrics["branch_invocation"]
+    summary.append(f"\nBranch invocation: global {inv['global']:.1f}%, local {inv['local']:.1f}%\n")
+    for k, m in metrics["heads"].items():
+        print(f"  {HEAD_NAMES[k]:<20} top-1 {m['top1']:6.2f}% ± {m['top1_se']:.2f}  top-5 {m['top5']:6.2f}%  "
+              f"NLL {m['nll']:.3f}  ECE {m['ece']:.2f}%")
+    if metrics.get("per_category"):
+        summary += ["\n## Per category (main head)\n",
+                    to_markdown(metrics["per_category"], ["category", "classes", "images", "precision", "recall", "f1"])]
+
+    # Robustness
+    specs = list(args.perturb)
+    if args.perturb_all:
+        specs += [f"{name}:{args.severity}" for name in SEVERITY]
+        if base_ds.has_boxes():
+            specs += [f"mask:{m}" for m in MASKS]
+    clean = metrics["heads"]["logits"]
+    robust_rows = []
+    for text in specs:
+        pert = parse_perturbation(text)
+        out = collect_outputs(model, make_loader(dataset(hf_split, indices, pert), args.batch_size, False,
+                                                 args.num_workers), placement, args.precision, desc=text)
+        m = classification_metrics(out["heads"]["logits"], out["labels"])
+        robust_rows.append({"Test set": text, "Top-1": m["top1"], "Δ Top-1": m["top1"] - clean["top1"],
+                            "NLL": m["nll"], "ECE (%)": m["ece"]})
+    if args.extra_splits:
+        for name in spec.extra_splits:
+            m, _ = evaluate_split(model, dataset(load_split(spec, name, source, hub_cache, data["revision"])),
+                                  out_dir / f"split_{name}", placement, args.precision, args.batch_size,
+                                  args.num_workers, figure=False, desc=name)
+            m = m["heads"]["logits"]
+            robust_rows.append({"Test set": f"split:{name}", "Top-1": m["top1"], "Δ Top-1": m["top1"] - clean["top1"],
+                                "NLL": m["nll"], "ECE (%)": m["ece"]})
+    if robust_rows:
+        robust_rows.insert(0, {"Test set": "clean", "Top-1": clean["top1"], "Δ Top-1": 0.0, "NLL": clean["nll"],
+                               "ECE (%)": clean["ece"]})
+        columns = ["Test set", "Top-1", "Δ Top-1", "NLL", "ECE (%)"]
+        write_tables(out_dir / "robustness", robust_rows, columns, caption=f"Robustness on {spec.title}")
+        metrics["robustness"] = robust_rows
+        summary += ["\n## Robustness (main head)\n", to_markdown(robust_rows, columns)]
+        print(to_markdown(robust_rows, columns))
+
+    if args.grounding:
+        g = grounding_scores(model, base_ds, placement, args.precision, args.batch_size, args.num_workers,
+                             args.grounding_limit)
+        write_json(out_dir / "grounding.json", g)
+        metrics["grounding"] = g
+        summary += ["\n## Grounding (% of images or of map mass inside the box)\n",
+                    to_markdown([{"Map": "Grad-CAM (global)", "Energy in box": g["gradcam_energy"],
+                                  "Pointing": g["gradcam_pointing"]},
+                                 {"Map": "Patch map A (local)", "Energy in box": g["patch_energy"],
+                                  "Pointing": g["patch_pointing"]},
+                                 {"Map": "Uniform map (chance)", "Energy in box": g["box_area"], "Pointing": None}],
+                                ["Map", "Energy in box", "Pointing"])]
+        print(f"  grounding: {g}")
+
+    if args.latency_images > 0:
+        lat = measure_latency(model, base_ds, placement, args.precision, args.latency_images)
+        write_json(out_dir / "latency.json", lat)
+        metrics["latency"] = lat
+        summary.append(f"\nInference time per image (batch 1, {lat['images']} images): "
+                       f"median {lat['median_ms']:.1f} ms, mean {lat['mean_ms']:.1f} ms\n")
+        print(f"  latency: median {lat['median_ms']:.1f} ms / image")
+
+    write_json(out_dir / "metrics.json", metrics)
+    (out_dir / "summary.md").write_text("".join(summary), encoding="utf-8")
+    print(f"Saved results to {out_dir}")
 
 
 if __name__ == "__main__":
