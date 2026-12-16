@@ -246,8 +246,6 @@ def allowed_redaction(rel, change):
     if change["change"] == "timing removed":
         return Path(rel).stem == "history" and field.removeprefix("column ") in TIMING_FIELDS
     return False
-
-
 def check_code(rec, report):
     man, run_code = rec["manifest"], rec["config"].get("code", {})
     origin = f"run code: commit {str(run_code.get('commit', '?'))[:7]}"

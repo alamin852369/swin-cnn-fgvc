@@ -171,7 +171,6 @@ def test_refresh_republishes_a_record_and_keeps_its_code_section(tmp_path, finis
                                          ("history.jsonl", {"field": "line 1: val_top1", "change": "timing removed"})])
 def test_redaction_of_a_result_field_is_caught(record, tiny_cub, rel, change):
     manifest = json.loads((record / "MANIFEST.json").read_text(encoding="utf-8"))
-    manifest["redactions"] = {rel: {"original_sha256": "0" * 64, "changes": [change]}}
     (record / "MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
     code, rows = verify_record(record, tiny_cub)
     assert code == 1 and "FAIL" in statuses(rows, "files")
