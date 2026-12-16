@@ -1,4 +1,5 @@
-"""Bar charts of the results reported in the final presentation, written to figures/presentation/.
+"""Bar charts of the results reported in the final presentation, written to
+figures/RESULTS AND ARCHITECTURE/.
 
 Each figure pairs the values (bars from 0) with the changes between methods (bars from 0, where the
 differences are visible). These numbers come from the original code, which kept the epoch with the best test
@@ -18,7 +19,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 from analysis.figures import BLUE, GRID, INK, MUTED, ORANGE, _finish, _style  # noqa: E402
 
-OUT = ROOT / "figures" / "presentation"
+OUT = ROOT / "figures" / "RESULTS AND ARCHITECTURE"
 SOURCE = ("Source: final project presentation (original code; best epoch chosen on the test split). "
           "Whiskers: ± 1 binomial standard error of one test accuracy.")
 

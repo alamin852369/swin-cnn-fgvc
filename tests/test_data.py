@@ -48,6 +48,8 @@ def test_eval_view_box_geometry():
     x0, y0, x1, y1 = eval_view_box(box, (100, 50))
     assert (x0, x1) == (int(round(25 * 5.1 - 63)), int(round(75 * 5.1 - 63)))
     assert box_to_xyxy({"xmin": 1, "ymin": 2, "xmax": 3, "ymax": 4}, "corners") == (1, 2, 3, 4)
+    assert box_to_xyxy([1, 2, 3, 4], "xyxy") == (1, 2, 3, 4)
+    assert box_to_xyxy([1, 2, 3, 4], "xywh") == (1, 2, 4, 6)
 
 
 @pytest.mark.parametrize("name", sorted(SEVERITY))

@@ -1,0 +1,130 @@
+{
+  "dataset": "cub",
+  "split": "test",
+  "mode": "swin_cnn",
+  "backbone": "swin_l",
+  "checkpoint": "best.pth",
+  "epoch": 1,
+  "selection": "validation: stratified 0.1 of 'train' (split seed 0)",
+  "protocol": {
+    "training": "full fine-tuning",
+    "selection": "validation: stratified 0.1 of 'train' (split seed 0)",
+    "train_fraction": 1.0,
+    "epochs": 1,
+    "seed": 0,
+    "split_seed": 0,
+    "precision": "fp32",
+    "effective_batch": 32,
+    "augmentation": "random crop, horizontal flip, blur p=0.1, sharpen p=0.1",
+    "test_evaluations": 1,
+    "tag": "FT \u00b7 val \u00b7 1 ep"
+  },
+  "parameters": {
+    "backbone": 195198516,
+    "local_branch": 654800,
+    "fusion": 0,
+    "head": 21542600,
+    "total": 217395916,
+    "trainable": 217395916
+  },
+  "metrics": {
+    "heads": {
+      "logits": {
+        "n": 5794,
+        "top1": 4.038660683465654,
+        "top1_se": 0.25862921890948526,
+        "top1_ci95": [
+          3.561454717338973,
+          4.576773826193503
+        ],
+        "top5": 15.947531929582325,
+        "balanced_top1": 4.145059990262389,
+        "nll": 5.177649978898156,
+        "ece": 3.3095666280393607,
+        "brier": 0.9937067098496413,
+        "mean_confidence": 0.7290940554262936,
+        "entropy_correct": 0.9981770774494669,
+        "entropy_error": 0.9982183947479395
+      },
+      "local_logits": {
+        "n": 5794,
+        "top1": 0.5177770107007249,
+        "top1_se": 0.09428766421948616,
+        "top1_ci95": [
+          0.3629341435542997,
+          0.7381928689532514
+        ],
+        "top5": 2.6924404556437693,
+        "balanced_top1": 0.5155172413793103,
+        "nll": 5.303402098714294,
+        "ece": 0.29419184186342107,
+        "brier": 0.9950496033130086,
+        "mean_confidence": 0.8119688525641459,
+        "entropy_correct": 0.9982352960575965,
+        "entropy_error": 0.9984139296933723
+      }
+    },
+    "branch_invocation": {
+      "global": 100.0,
+      "local": 100.0
+    },
+    "per_category": [
+      {
+        "category": "Flycatcher",
+        "classes": 7,
+        "images": 207,
+        "precision": 3.4782608695652173,
+        "recall": 3.864734299516908,
+        "f1": 3.6613272311212812
+      },
+      {
+        "category": "Gull",
+        "classes": 8,
+        "images": 229,
+        "precision": 11.483253588516746,
+        "recall": 10.480349344978166,
+        "f1": 10.95890410958904
+      },
+      {
+        "category": "Sparrow",
+        "classes": 21,
+        "images": 615,
+        "precision": 1.5831134564643798,
+        "recall": 0.975609756097561,
+        "f1": 1.2072434607645874
+      },
+      {
+        "category": "Tern",
+        "classes": 7,
+        "images": 209,
+        "precision": 1.694915254237288,
+        "recall": 0.4784688995215311,
+        "f1": 0.746268656716418
+      },
+      {
+        "category": "Vireo",
+        "classes": 7,
+        "images": 199,
+        "precision": 1.1608623548922057,
+        "recall": 3.5175879396984926,
+        "f1": 1.745635910224439
+      },
+      {
+        "category": "Warbler",
+        "classes": 25,
+        "images": 740,
+        "precision": 3.095684803001876,
+        "recall": 4.45945945945946,
+        "f1": 3.654485049833887
+      },
+      {
+        "category": "Wren",
+        "classes": 7,
+        "images": 210,
+        "precision": 1.5037593984962405,
+        "recall": 2.857142857142857,
+        "f1": 1.9704433497536946
+      }
+    ]
+  }
+}

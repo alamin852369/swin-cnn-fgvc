@@ -67,3 +67,47 @@ def test_tables():
     assert fmt_mean_std([2.0]) == "2.00"
     tex = to_latex([{"Model": "swin_cnn", "Top-1": "91.0 ± 0.1"}], ["Model", "Top-1"])
     assert r"swin\_cnn" in tex and r"$\pm$" in tex
+
+
+def test_reliability_figure_shows_the_reported_ece(tmp_path):
+    from analysis.figures import reliability_diagram
+
+    # flat outputs: every confidence lies in the first bin, far from its centre, while 2 of 40 are right
+    rng = np.random.default_rng(0)
+    logits = rng.normal(0, 0.01, size=(40, 200))
+    labels = logits.argmax(1)
+    labels[2:] = (labels[2:] + 1) % 200
+    reported = classification_metrics(logits, labels)["ece"]
+    shown = 100 * reliability_diagram(logits, labels, tmp_path / "reliability.png")
+    assert abs(shown - reported) < 1e-9 and (tmp_path / "reliability.png").exists()
+
+
+def test_cub_class_names_are_printed_as_english_names():
+    from analysis.labels import display_name
+
+    expected = {"001.Black_footed_Albatross": "Black-footed Albatross", "009.Brewer_Blackbird": "Brewer's Blackbird",
+                "124.Le_Conte_Sparrow": "Le Conte's Sparrow", "141.Artic_Tern": "Arctic Tern",
+                "126.Nelson_Sharp_tailed_Sparrow": "Nelson's Sharp-tailed Sparrow", "146.Forsters_Tern": "Forster's Tern",
+                "159.Black_and_white_Warbler": "Black-and-white Warbler", "022.Chuck_will_Widow": "Chuck-will's-widow",
+                "103.Sayornis": "Sayornis", "200.Common_Yellowthroat": "Common Yellowthroat"}
+    assert {raw: display_name(raw, "cub") for raw in expected} == expected
+    assert display_name("globe_thistle", "flowers") == "globe thistle"  # CUB rules only for CUB
+
+
+def test_accuracy_axis_starts_at_zero_and_fits_low_values():
+    from analysis.figures import accuracy_axis_top
+
+    assert accuracy_axis_top(3.5) == 5 and accuracy_axis_top(0.0) == 5
+    assert accuracy_axis_top(9.0) == 15 and accuracy_axis_top(40.0) == 50
+    assert accuracy_axis_top(50.5) == 100 and accuracy_axis_top(99.0) == 100
+
+
+def test_per_class_panel_does_not_pick_from_a_tie():
+    from analysis.figures import ranked_classes
+
+    spread = np.array([50.0, 10.0, np.nan, 0.0, 30.0])
+    title, order = ranked_classes(spread, 2)
+    assert title == "Hardest 2 classes" and order.tolist() == [3, 1]
+    tied = np.array([0.0, 80.0, 0.0, 0.0, 20.0, np.nan])
+    title, order = ranked_classes(tied, 2)
+    assert title == "Best 2 classes (3 of 5 classes are at 0%)" and order.tolist() == [1, 4]
