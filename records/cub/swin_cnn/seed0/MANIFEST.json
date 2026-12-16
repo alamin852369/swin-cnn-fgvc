@@ -1,0 +1,152 @@
+{
+  "created": "2026-12-16T04:11:09+00:00",
+  "run": {
+    "dataset": "cub",
+    "mode": "swin_cnn",
+    "seed": 0,
+    "started": "2026-12-16T00:18:27+00:00",
+    "protocol": "FT \u00b7 val \u00b7 1 ep"
+  },
+  "files": {
+    "config.json": {
+      "sha256": "9bdd86a26026f1040e7fa7c232eecd747d39a522762c98a5ae614c1ad7c19d07",
+      "bytes": 2929
+    },
+    "history.csv": {
+      "sha256": "e4738995b15148839b92fb9cd87bbcc653dd1a9a505b4e564a68659bf7992855",
+      "bytes": 363
+    },
+    "history.jsonl": {
+      "sha256": "a5c138e1127a7b74905c39b5d0755917b6241e0d9df38b849f7a2edae745927a",
+      "bytes": 415
+    },
+    "steps.csv": {
+      "sha256": "d79d46678e029d0348101a290fa0a281536d09fef930bb13096e1748f9ca83b2",
+      "bytes": 5474
+    },
+    "test/confusion.csv": {
+      "sha256": "676534a135d90990efd2e7c89152da0aa9ee3b3c624ce07232a431823c479286",
+      "bytes": 80354
+    },
+    "test/confusion.png": {
+      "sha256": "cf9d1b4658a66eb3bdddd615a4585d8d72bbcf091fe71c5edc14bf8acb46e9f3",
+      "bytes": 50883
+    },
+    "test/metrics.json": {
+      "sha256": "d9d92a2583491e7cf3eeaf491b892a805ac8bc9e438e86d949645ad6f5f7c57d",
+      "bytes": 2533
+    },
+    "test/per_class.csv": {
+      "sha256": "a43c34c2f06573002e19139149e976c664690bd9821fb523eaf7ff845d2ac6c6",
+      "bytes": 6672
+    },
+    "test/predictions.npz": {
+      "sha256": "915685e04168d423fb4a1e2a1f5aeee5e9a71766492e4370a0035d9e7411d55f",
+      "bytes": 4281249
+    },
+    "test_metrics.json": {
+      "sha256": "59a95057c2c610912f42a7a5fb6b63b851d7894f359f156e4df90a5ba001d34a",
+      "bytes": 3551
+    }
+  },
+  "weights": {
+    "best.pth": {
+      "sha256": "f0e5d9b83aaab272d2760fa32534a493c0a20d77332fbef92999b2df81d7e3d1",
+      "bytes": 869722806
+    },
+    "last.pth": {
+      "sha256": "cb0f00a7937ff1be5061d14ace1a5eef1bebb24dde78bdea286bfa602444ce5d",
+      "bytes": 1739416485
+    }
+  },
+  "redactions": {
+    "config.json": {
+      "original_sha256": "56916f0a9e018f0cd8de2b14c4955267af75a68e131116a1c21c2ab5b884560a",
+      "changes": [
+        {
+          "field": "args.data_dir",
+          "change": "local path",
+          "replacement": "<local data folder>"
+        },
+        {
+          "field": "args.output_dir",
+          "change": "local path",
+          "replacement": "<local run folder>"
+        },
+        {
+          "field": "software.torch",
+          "change": "build tag removed"
+        },
+        {
+          "field": "software.torchvision",
+          "change": "build tag removed"
+        }
+      ]
+    }
+  },
+  "code": {
+    "files": {
+      "train.py": "9ae8f911b9f6d3b44198696dad23496b926b0cf3620c10b6828f3d45f1687dce",
+      "fgvc_data/__init__.py": "342e1660337e26baa5719405202bba9a8efa8e33094a24ab9c976d5594580722",
+      "fgvc_data/cache.py": "b7bc2bc7108645c7b3e710bdf82e7ded4658aa33d964fb1a480349a41b922a98",
+      "fgvc_data/hub.py": "fee016596def22df8d5a978e2b72d5ea92ec42fdc7655b376698a4f84b1a378a",
+      "fgvc_data/robustness.py": "d7f525be967f80e0846859b7f45f8fcf73c42cee5f689e9403c19308d1d89cb6",
+      "fgvc_data/splits.py": "515acdd5686f118c1e7a79c51db04f69d477e11cf8bda08a8351f843e1505760",
+      "fgvc_data/transforms.py": "3a05c38b4ebcf3fbdf8891c640b1bd4f5d747b3a798d3e2f2ac21f49f25c4973",
+      "models/__init__.py": "3b78d25aa729b5965e9cb45b0c3cedf1bdb1e2c195d9c27e6f0b0122d5fa156e",
+      "models/backbones.py": "15e1740fe90e3efef67ef2321f5f7a3e508efa3d863be6721c47fd879b78bf62",
+      "models/checkpoint.py": "c89f36daa72dcba02df55b0a3407463c41fb5359b1e97b3175a91a9d2a031e2b",
+      "models/cnn.py": "c8c95ab4059000028f7b01ac8a6cc525e5d576769955fad4b68185932b750d9f",
+      "models/fusion.py": "2c8accbf02ea0005a6119031ff7d6c2c0ec34e9f9d612033b5b0eb1947a78896",
+      "models/hybrid.py": "31340885ac01400ab78e2c44e85a23b894bf431818cfad6690a58f7c6d743c14",
+      "training/__init__.py": "a17c570aa2e7882759e3e575493f001febc36190c6581f00563cca5202f44e4e",
+      "training/checkpoints.py": "86e318f9ce0bdcd376764ffc87e338a53880eff4a5624c9768354d76b91c85eb",
+      "training/loop.py": "f59f903c1099d214908ba1035c59fc862c6d72943d9d881ce860728c003e52b5",
+      "training/losses.py": "d8515508cfa482df10ef6ddfc0640eb2c044c188535b478885a08a18c2a3501d",
+      "training/optim.py": "74cef7c49b5cd3184ea8dbeefc191514b3981cc9ffbb244a95a3bcee1a96b986",
+      "evaluation/__init__.py": "445ea2fe28f0133a346d3163f187c034b86a56cb8706c15999fcd382bb3d01b6",
+      "evaluation/metrics.py": "5bf1e4d23718e36c3fe2fd0b4cbb4e0ec3c2f6b5afc564716ca9224b54b814c3",
+      "evaluation/runner.py": "15eaceba2a20a89b67736474113dcce03ddb20eb658a5de3bacb1cda11e5f393",
+      "evaluation/tables.py": "95b65b5b101fcee825e6345c1eb1ac07a97f1e5d26789fb4e6fa8b3e48551f12",
+      "utils/__init__.py": "13fbb805fe75a18fd2784069ded654da6543fe331af3913a9e353d0c7c2eeed1",
+      "utils/repro.py": "8a529828834629df06e2df55a4bc48478427155cd176b3d9c7e7bb5960cf0464",
+      "utils/runtime.py": "e3129dd08a6142d634d9194e2d991a7b0cab4791853fe6679338f81d739984d7"
+    },
+    "modified_after_run_start": [
+      "evaluation/__init__.py",
+      "evaluation/metrics.py",
+      "evaluation/runner.py",
+      "evaluation/tables.py",
+      "fgvc_data/__init__.py",
+      "fgvc_data/cache.py",
+      "fgvc_data/hub.py",
+      "fgvc_data/robustness.py",
+      "fgvc_data/splits.py",
+      "fgvc_data/transforms.py",
+      "models/__init__.py",
+      "models/backbones.py",
+      "models/checkpoint.py",
+      "models/cnn.py",
+      "models/fusion.py",
+      "models/hybrid.py",
+      "train.py",
+      "training/__init__.py",
+      "training/checkpoints.py",
+      "training/loop.py",
+      "training/losses.py",
+      "training/optim.py",
+      "utils/__init__.py",
+      "utils/repro.py",
+      "utils/runtime.py"
+    ],
+    "differs_from_run_commit": [],
+    "run_commit": {
+      "commit": "514b3c366f00945ba215359d7f89771532811230",
+      "local_changes": false
+    },
+    "export_commit": {
+      "commit": "514b3c366f00945ba215359d7f89771532811230",
+      "local_changes": true
+    }
+  }
+}

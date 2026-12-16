@@ -22,7 +22,7 @@ def make_split(n_per_class, rng):
             pixels[..., c % 3] = 200  # class-dependent colour, so the task is learnable
             images.append(Image.fromarray(pixels))
             labels.append(c)
-            boxes.append([w * 0.25, h * 0.25, w * 0.5, h * 0.5])  # [x, y, width, height]
+            boxes.append([w * 0.25, h * 0.25, w * 0.75, h * 0.75])  # [x_min, y_min, x_max, y_max], as on the Hub
     return {"image": images, "label": labels, "bbox": boxes}
 
 

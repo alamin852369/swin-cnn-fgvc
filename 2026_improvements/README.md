@@ -24,6 +24,17 @@ remains the default.
 | 7 | The Swin head was removed by assigning `nn.Identity()` to `model.head` | Depends on timm internals; each backbone needed its own wrapper | `timm.create_model(num_classes=0, global_pool="")` + `forward_features`, one wrapper for all layouts (Swin channels-last, ViT tokens, CNN maps) | `models/backbones.py` |
 | 8 | A local package named `datasets` hid the Hugging Face `datasets` library; data needed manual downloads and fixed folder layouts | Hub datasets unusable; error-prone setup | Data code moved to `fgvc_data/`, all datasets loaded from the Hugging Face Hub with official splits; `datasets/` is now a plain storage folder | `fgvc_data/hub.py`, `datasets/README.md` |
 
+### Corrected during this upgrade
+
+Found while producing and checking the first measured result (main README, "Measured results"):
+
+| # | Problem | Effect | Fix | Where |
+|---|---|---|---|---|
+| 9 | CUB-200-2011 boxes read as `[x, y, width, height]`; the Hub stores `[x_min, y_min, x_max, y_max]` | 4,808 of 5,994 training and 4,709 of 5,794 test boxes extended past the photo: wrong boxes in figures, masking conditions and grounding scores. No effect on training or any accuracy | Format `xyxy` for CUB; read as corners, 14 and 16 boxes extend past the photo, by 1 to 5 pixels except two | `fgvc_data/hub.py`, `fgvc_data/transforms.py` |
+| 10 | `verify.py` allowed predicted-class differences only for images whose correctness float16 rounding could change | A genuine record failed the tables check (20 against an allowance of 4) | The allowance counts images whose predicted class rounding could change; with the weights, those images are recomputed and the confusion matrix must match exactly | `verify.py` |
+| 11 | The reliability figure computed ECE against bin centres | Its ECE differed from the reported one (0.69% against 3.31% for the first run) | It uses the reported metric's function | `analysis/figures.py` |
+| 12 | The per-class figure always listed the 15 lowest classes, and the training figure fixed its accuracy axis at 0–100% | With 150 classes tied at 0%, the "hardest 15" were the first 15 by class index; curves of a few percent lay flat on the axis | When more classes than shown tie at the lowest value, the panel lists the best classes and states the tie; the accuracy axis starts at 0 and fits the data below 50%, with chance level marked | `analysis/figures.py` |
+
 ### Earlier training bugs (already fixed before this upgrade)
 
 The original commit that produced the presentation's numbers also had these; they were corrected in pull request
@@ -45,13 +56,15 @@ The original commit that produced the presentation's numbers also had these; the
 | **Analysis** (`analysis/`, `compare.py`) | Forward-hook recorder, batched Grad-CAM (also for frozen backbones), grounding (share of Grad-CAM and patch-map mass inside the box, pointing game, chance level), paired comparison (disagreement, oracle, complementarity, Yule's Q, exact McNemar test). |
 | **Experiments** (`scripts/run_experiments.py`) | Suites `baselines`, `fusion`, `ablation`, `frozen` over datasets and seeds; skips finished runs, resumes interrupted ones; mean ± std tables in Markdown, LaTeX and CSV with the protocol column and paired tests against a reference model. |
 | **Figures** (`plot_results.py`, `scripts/plot_examples.py`, `scripts/plot_reported_results.py`) | Per-step training curves, reliability diagram, per-class accuracy, confusion matrix, robustness, routing curve, Grad-CAM / patch-map gallery; dataset images with boxes and the robustness test conditions; bar charts of the presentation's reported results. Every footnote states dataset, split, image count and protocol. |
-| **Tests** (`tests/`) | 45 unit and end-to-end tests on a generated dataset. |
+| **Verification** (`verify.py`, `scripts/export_record.py`, `records/`) | A finished run is copied into `records/` with the SHA-256 of every file, of the weights and of the code; `verify.py` re-derives the protocol, model selection, training log, data splits, test set, every reported metric and the tables, and with the weights reproduces the saved predictions. The code is compared by content with the commit the run recorded, so a file rewritten unchanged (by a branch switch, for example) is told apart from an edit. Tests show it catches edited metrics, edited logs and consistently forged predictions. |
+| **Statistical power** (`scripts/power_analysis.py`) | Power of the paired McNemar test for every comparison in the presentation, the smallest difference each test set resolves, and the seeds per model needed for a given seed-to-seed spread. Checked against a simulation of paired outcomes (power 0.331 by formula, 0.336 simulated). |
+| **Tests** (`tests/`) | 60 unit and end-to-end tests on a generated dataset, including 11 on run records: `verify.py` accepts a genuine record and catches edited metrics, edited logs, forged predictions, a wrong checkpoint, undisclosed changes and code that differs from the run's commit, and confusion matrices settled exactly where float16 storage leaves a prediction open. |
 
 ## 3. Verification
 
 | Check | Result |
 |---|---|
-| Test suite (`python -m pytest tests`) | 45 / 45 passed |
+| Test suite (`python -m pytest tests`) | 60 / 60 passed |
 | Checkpoints of the original code (Swin and ViT), loaded through the converter | Identical outputs (max difference 0.0) |
 | Run interrupted during epoch 3, then resumed, vs. an uninterrupted run | Identical final weights |
 | Additive fusion: `logits(F, A) − logits(F, 0)` for two different `F` | Equal: the patch map adds an `F`-independent term |
@@ -88,8 +101,8 @@ Checkpoints from the previous code (`best_model.pth`) still load in `evaluate.py
 | `models/cnn.py` | unchanged (class renamed `PatchCNN`, old name kept as an alias) |
 | training code inside `train.py` | `training/` (loss, optimizer and schedule, loop, checkpoints); `train.py` wires it together |
 | evaluation code inside `evaluate.py` | `evaluation/` (runner, metrics, tables), `analysis/` (Grad-CAM, grounding, comparisons, figures) |
-| `figures/*.jpg` | `figures/presentation/*.jpg`; new figures in `figures/results/` |
-| – | `compare.py`, `plot_results.py`, `scripts/run_experiments.py`, `scripts/plot_examples.py`, `scripts/plot_reported_results.py`, `utils/`, `tests/`, `datasets/README.md` |
+| `figures/*.jpg` | `figures/RESULTS AND ARCHITECTURE/*.jpg`; new figures in `figures/results/` |
+| – | `compare.py`, `plot_results.py`, `verify.py`, `scripts/export_record.py`, `records/`, `scripts/power_analysis.py`, `scripts/run_experiments.py`, `scripts/plot_examples.py`, `scripts/plot_reported_results.py`, `utils/`, `tests/`, `datasets/README.md` |
 
 ## 6. Still open
 
@@ -98,3 +111,8 @@ Checkpoints from the previous code (`best_model.pth`) still load in `evaluate.py
   `python scripts/run_experiments.py --suite baselines ablation --datasets cub nabirds dogs flowers --seeds 0 1 2`.
 - The fusion, routing, robustness and grounding studies are implemented and tested but have no benchmark results
   yet.
+- The presentation's ablation has no row with the fusion convolution (21.2M parameters) but without the patch-wise
+  branch, so its +0.40 cannot be split between the two. The `ablation` suite runs that row (`swin_l_conv`).
+- With 5,794 test images, a paired test on CUB-200-2011 resolves about 0.74 points with 80% power (discordance 4%);
+  the reported +0.4 and +0.5 are below that. Confirming them needs several seeds per model, from 2 to 9 depending
+  on the seed-to-seed spread, which has not been measured (main README, "What the test sets can resolve").

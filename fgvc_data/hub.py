@@ -35,14 +35,14 @@ class DatasetSpec:
     test_split: str = "test"
     val_split: str = None          # official validation split, if the benchmark defines one
     bbox: str = None               # box column, if annotated
-    bbox_format: str = None        # "xywh" or "corners", see transforms.box_to_xyxy
+    bbox_format: str = None        # "xyxy", "xywh" or "corners", see transforms.box_to_xyxy
     extra_splits: tuple = ()       # further evaluation splits shipped with the dataset
     groups: tuple = field(default=())  # generic categories for per-category reports
 
 
 DATASETS = {
     "cub": DatasetSpec("cub", "CUB-200-2011", "bentrevett/caltech-ucsd-birds-200-2011",
-                       bbox="bbox", bbox_format="xywh", groups=CUB_GROUPS),
+                       bbox="bbox", bbox_format="xyxy", groups=CUB_GROUPS),
     "nabirds": DatasetSpec("nabirds", "NABirds", "zguo0525/nabirds-dataset"),
     "dogs": DatasetSpec("dogs", "Stanford Dogs", "RMASD/stanford-dogs"),
     "flowers": DatasetSpec("flowers", "Oxford Flowers-102", "dpdl-benchmark/oxford_flowers102",

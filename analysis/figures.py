@@ -40,13 +40,16 @@ def _finish(fig, path, title, note, adjust=None):
     """Title, wrapped footnote, layout and save. `adjust` gives explicit subplot margins
     (fractions of the figure) for grids whose geometry is fixed in advance."""
     width_in, height_in = fig.get_size_inches()
-    fig.suptitle(title, x=0.01, ha="left", fontsize=12, color=INK, fontweight="bold")
+    # title and footnote at fixed distances in inches from the edges, so that tall figures keep them clear
+    heading = fig.suptitle(title, x=0.01, y=1 - 0.08 / height_in, ha="left", va="top", fontsize=12, color=INK,
+                           fontweight="bold")
+    heading.set_in_layout(False)    # its space is the top margin below; counted twice, it left an empty band
     lines = _note_lines(note, width_in)
     if lines:
-        fig.text(0.01, 0.01, "\n".join(lines), ha="left", va="bottom", fontsize=8, color=MUTED)
+        fig.text(0.01, 0.05 / height_in, "\n".join(lines), ha="left", va="bottom", fontsize=8, color=MUTED)
     if adjust is None:
         bottom = (0.16 * len(lines) + 0.1) / height_in if lines else 0.0
-        fig.tight_layout(rect=(0, bottom, 1, 1 - 0.45 / height_in))
+        fig.tight_layout(rect=(0, bottom, 1, 1 - 0.36 / height_in))
     else:
         fig.subplots_adjust(**adjust)
     fig.savefig(path, dpi=160)
@@ -61,14 +64,15 @@ def _moving_average(values, window):
     return np.convolve(padded, kernel, mode="valid")
 
 
-def training_curves(history, path, note="", steps=None):
+def training_curves(history, path, note="", steps=None, num_classes=None):
     """Training loss and accuracy, one panel each (two scales, two charts).
 
     With `steps` (rows of steps.csv) the curves follow every optimizer step, with a moving average;
-    validation accuracy is marked at the end of each epoch. Without, they follow epochs.
+    validation accuracy is marked at the end of each epoch, and `num_classes` adds the chance level.
+    Without, they follow epochs.
     """
     if steps:
-        return _step_curves(history, steps, path, note)
+        return _step_curves(history, steps, path, note, chance=100 / num_classes if num_classes else None)
     epochs = [r["epoch"] for r in history]
     fig, (a, b) = plt.subplots(1, 2, figsize=(9, 3.4))
     a.plot(epochs, [r["train_loss"] for r in history], color=BLUE, linewidth=2, marker="o", markersize=6)
@@ -91,7 +95,7 @@ def training_curves(history, path, note="", steps=None):
     _finish(fig, path, "Training progress", note)
 
 
-def _step_curves(history, steps, path, note):
+def _step_curves(history, steps, path, note, chance=None):
     by_step = {int(r["step"]): r for r in steps}           # a resumed epoch overwrites its earlier steps
     rows = [by_step[k] for k in sorted(by_step)]
     x = np.array([int(r["step"]) for r in rows])
@@ -117,29 +121,45 @@ def _step_curves(history, steps, path, note):
         for sx, sv in val:
             b.annotate(f"{sv:.1f}%", (sx, sv), textcoords="offset points", xytext=(-6, 8), ha="right",
                        fontsize=9, color=INK)
+    if chance:
+        b.axhline(chance, color=MUTED, linewidth=1, linestyle="--", label=f"Chance level (1/{round(100 / chance)} = {chance:.1f}%)")
     b.set_xlabel("Optimizer step")
     b.set_ylabel("Top-1 accuracy (%)")
-    b.set_ylim(0, 100)
+    shown = [*_moving_average(acc, window), *(v[1] for v in val), chance or 0]
+    b.set_ylim(0, accuracy_axis_top(max(shown)))
     b.legend(frameon=False, fontsize=9, labelcolor=INK, loc="upper left")
     _style(b)
     _finish(fig, path, "Training progress", note)
 
 
+def accuracy_axis_top(highest):
+    """Upper end of an accuracy axis that starts at 0: the full 0-100 range once a curve passes 50%,
+    below that the next multiple of 5 above 1.25 x the highest value, so that low accuracies stay legible."""
+    if highest > 50:
+        return 100
+    return float(min(100, max(5, 5 * np.ceil(1.25 * highest / 5))))
+
+
 def reliability_diagram(logits, labels, path, n_bins=15, note=""):
-    """Accuracy against confidence per bin; the diagonal is perfect calibration."""
+    """Accuracy against confidence per bin; the diagonal is perfect calibration. Returns the ECE shown.
+
+    The ECE is the one reported in test_metrics.json (evaluation.metrics): each bin's accuracy is
+    compared with the mean confidence of its images, not with the bin centre.
+    """
+    from evaluation.metrics import expected_calibration_error
+
     z = logits - logits.max(1, keepdims=True)
     p = np.exp(z) / np.exp(z).sum(1, keepdims=True)
     conf, pred = p.max(1), p.argmax(1)
     correct = pred == labels
     edges = np.linspace(0, 1, n_bins + 1)
-    centers, accs, counts = [], [], []
+    centers, accs = [], []
     for lo, hi in zip(edges[:-1], edges[1:]):
         m = (conf > lo) & (conf <= hi)
         if m.any():
             centers.append((lo + hi) / 2)
             accs.append(correct[m].mean())
-            counts.append(m.sum())
-    ece = sum(c / len(labels) * abs(a - x) for x, a, c in zip(centers, accs, counts))
+    ece = expected_calibration_error(conf, correct, n_bins)
     fig, ax = plt.subplots(figsize=(4.6, 4.2))
     ax.plot([0, 1], [0, 1], color=MUTED, linewidth=1, linestyle="--", label="Perfect calibration")
     ax.bar(centers, accs, width=0.9 / n_bins, color=BLUE, edgecolor="white", linewidth=1, label="Accuracy in bin")
@@ -151,19 +171,26 @@ def reliability_diagram(logits, labels, path, n_bins=15, note=""):
     ax.text(0.98, 0.04, f"ECE {100 * ece:.2f}%", ha="right", fontsize=10, color=INK, transform=ax.transAxes)
     _style(ax, grid_axis=None)
     _finish(fig, path, "Calibration (reliability diagram)", note)
+    return ece
 
 
-def per_class_accuracy(acc, class_names, path, n=15, note=""):
-    """The n classes with the lowest accuracy, and the distribution over all classes."""
-    order = np.argsort(np.nan_to_num(acc, nan=101.0))[:n]
+def per_class_accuracy(acc, class_names, path, n=15, note="", dataset=None):
+    """The n classes with the lowest accuracy, and the distribution over all classes.
+
+    When more than n classes share the lowest accuracy, any n of them would be an arbitrary pick, so the
+    panel lists the n classes with the highest accuracy instead and its title gives the size of the tie.
+    """
+    title, order = ranked_classes(acc, n)
     fig, (a, b) = plt.subplots(1, 2, figsize=(10, 0.32 * n + 1.6), gridspec_kw={"width_ratios": [1.5, 1]})
-    names = [class_names[i].split(".", 1)[-1].replace("_", " ")[:28] for i in order]
+    from analysis.labels import display_name
+
+    names = [display_name(class_names[i], dataset) for i in order]
     a.barh(range(len(order)), acc[order], color=BLUE, height=0.7)
     a.set_yticks(range(len(order)), names, fontsize=8, color=INK)
     a.invert_yaxis()
     a.set_xlim(0, 100)
     a.set_xlabel("Top-1 accuracy (%)")
-    a.set_title(f"Hardest {len(order)} classes", loc="left", fontsize=10, color=INK)
+    a.set_title(title, loc="left", fontsize=10, color=INK)
     for y, v in enumerate(acc[order]):
         a.text(v + 1, y, f"{v:.0f}", va="center", fontsize=8, color=MUTED)
     _style(a, grid_axis="x")
@@ -177,6 +204,19 @@ def per_class_accuracy(acc, class_names, path, n=15, note=""):
     b.legend(frameon=False, fontsize=9, labelcolor=INK)
     _style(b)
     _finish(fig, path, "Per-class accuracy", note)
+
+
+def ranked_classes(acc, n):
+    """Panel title and class indices for per_class_accuracy: the n lowest accuracies, or the n highest
+    when more than n classes tie at the lowest value. Ties keep the class order."""
+    acc = np.asarray(acc, dtype=float)
+    valid = ~np.isnan(acc)
+    lowest = acc[valid].min()
+    tied = int((acc[valid] == lowest).sum())
+    if tied <= n:
+        return f"Hardest {min(n, int(valid.sum()))} classes", np.argsort(np.where(valid, acc, np.inf), kind="stable")[:n]
+    best = np.argsort(np.where(valid, -acc, np.inf), kind="stable")[:n]
+    return f"Best {len(best)} classes ({tied} of {int(valid.sum())} classes are at {lowest:.0f}%)", best
 
 
 def robustness_bars(rows, path, note=""):
@@ -221,6 +261,9 @@ def gallery(rows, path, title, note=""):
     n_rows, n_cols = len(rows), max(len(cells) for _, cells in rows)
     # Geometry in inches: square panels, a caption band above each row, a label column on the left.
     panel, gap, caption, row_gap, label_w, head, pad = 2.3, 0.15, 0.42, 0.08, 0.35, 0.5, 0.1
+    lines = max((cell["caption"].count("\n") + 1 for _, cells in rows for cell in cells if cell.get("caption")),
+                default=1)
+    caption = max(caption, 0.16 * lines + 0.06)
     width = label_w + n_cols * panel + (n_cols - 1) * gap + pad
     note_h = 0.16 * len(_note_lines(note, width)) + 0.15 if note else pad
     height = head + n_rows * (caption + panel) + (n_rows - 1) * row_gap + note_h

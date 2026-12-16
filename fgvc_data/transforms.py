@@ -43,11 +43,15 @@ def denormalize(x):
 def box_to_xyxy(raw, fmt):
     """Annotation box -> (x0, y0, x1, y1) in original pixels.
 
-    fmt "xywh":    [x, y, width, height]            (CUB-200-2011)
+    fmt "xyxy":    [x_min, y_min, x_max, y_max]      (CUB-200-2011 on the Hub)
+    fmt "xywh":    [x, y, width, height]            (CUB-200-2011 bounding_boxes.txt)
     fmt "corners": {"xmin", "ymin", "xmax", "ymax"} (FGVC-Aircraft)
     """
     if raw is None:
         return None
+    if fmt == "xyxy":
+        x0, y0, x1, y1 = (float(v) for v in raw)
+        return x0, y0, x1, y1
     if fmt == "xywh":
         x, y, w, h = (float(v) for v in raw)
         return x, y, x + w, y + h
