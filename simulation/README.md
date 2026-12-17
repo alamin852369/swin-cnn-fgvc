@@ -42,7 +42,9 @@ python simulation/server.py
 python simulation/server.py --checkpoint runs/cub_swin_cnn/best_model.pth --data-root /path/to/data
 ```
 
-`--data-root` is used only to read class names. Any checkpoint written by `train.py` works, including those of the
+`--data-root` is used only to read class names. For CUB-200-2011 it is either the folder that holds `CUB_200_2011`
+(Kaggle or the official archive) or a Hugging Face cache folder with `bentrevett/caltech-ucsd-birds-200-2011`, which
+`datasets/cub.py` reads, or downloads into it on first use. Any checkpoint written by `train.py` works, including those of the
 original code; the dataset, backbone and ablation settings are read from the checkpoint and lock the page's
 configuration. The server binds to `127.0.0.1` and serves only `simulation/` and `figures/`.
 

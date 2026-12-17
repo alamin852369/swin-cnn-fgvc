@@ -6,7 +6,8 @@ Simulator only (no PyTorch needed):
 With a trained model (adds predictions, the real patch-wise map and Grad-CAM to the page):
     python simulation/server.py --checkpoint runs/cub_swin_cnn/best_model.pth --data-root /path/to/data
 
-Then open http://127.0.0.1:8765/ . --data-root is only read for class names (CUB_200_2011/classes.txt, ...).
+Then open http://127.0.0.1:8765/ . --data-root is only read for class names (CUB_200_2011/classes.txt, ...);
+for CUB-200-2011 it may also be a Hugging Face cache folder (see datasets/cub.py).
 The server binds to 127.0.0.1 and serves only simulation/ and figures/.
 
 API
@@ -46,7 +47,15 @@ STATIC_PREFIXES = ("/simulation/", "/figures/")
 def rounded(tensor, digits=4):
     """Nested lists with a fixed number of decimals, to keep the JSON small."""
     scale = 10 ** digits
-    return (tensor.detach().float().cpu() * scale).round().div(scale).tolist()
+    return (tensor.detach().float() * scale).round().div(scale).tolist()
+
+
+def default_device(torch):
+    """torch's current accelerator when one is available, otherwise the device of a new tensor."""
+    backend = getattr(torch, "accelerator", None)
+    if backend is not None and backend.is_available():
+        return backend.current_accelerator()
+    return torch.empty(0).device
 
 
 class ModelService:
@@ -58,7 +67,7 @@ class ModelService:
         from models import load_checkpoint
 
         self.torch = torch
-        self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+        self.device = torch.device(device) if device else default_device(torch)
         self.model, self.config, ckpt = load_checkpoint(checkpoint, self.device)
         self.transform = build_transform(train=False)
         self.lock = threading.Lock()
@@ -77,7 +86,7 @@ class ModelService:
             "config": self.config,
             "class_names": self.class_names is not None,
         }
-        print(f"Loaded {checkpoint} on {self.device}: {self.config}")
+        print(f"Loaded {checkpoint}: {self.config}")
 
     def name(self, index):
         return self.class_names[index] if self.class_names else f"class {index + 1}"
@@ -201,7 +210,7 @@ def main():
     p = argparse.ArgumentParser(description="Serve the SwinCNN simulator, optionally with a trained model")
     p.add_argument("--checkpoint", help="best_model.pth written by train.py; without it, simulation only")
     p.add_argument("--data-root", help="Dataset folder, only used to read class names")
-    p.add_argument("--device", help="Default: cuda if available, else cpu")
+    p.add_argument("--device", help="torch device string for the model (default: chosen by torch)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
     args = p.parse_args()
