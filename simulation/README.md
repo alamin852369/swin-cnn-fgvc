@@ -141,6 +141,8 @@ $A^{\mathrm{swin}}$ is $\tanh$ of the returned channel mean, which equals the mo
 | `index.html` | The simulator: one self-contained page, no external libraries or network access |
 | `samples.js` | Sample photos embedded as data URLs, so the page can read their pixels when opened from disk (generated) |
 | `how_it_works.svg` | Animated plain-language walk-through for the main README (generated) |
+| `model_flow.svg` | Animated diagram of one forward pass and the three losses, with the tensor shapes of the code, for the main README (generated) |
+| `build_model_flow.py` | Regenerates `model_flow.svg`: `python simulation/build_model_flow.py` |
 | `build_assets.js` | Regenerates `samples.js` and `how_it_works.svg` from `figures/`: `node simulation/build_assets.js` |
 | `server.py` | Serves the page and, with `--checkpoint`, runs the trained model (`/api/info`, `/api/predict`; see its docstring) |
 | `screenshots/` | The screenshots above |
